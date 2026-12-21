@@ -1,0 +1,34 @@
+<resources>
+    <string name="brand_name">VEGA VPN</string>
+    <string name="brand_tagline">Universal Open-Source VPN &amp; Proxy Hub</string>
+
+    <string name="nav_dashboard">Dashboard</string>
+    <string name="nav_servers">Servers</string>
+    <string name="nav_smart">Smart Connect</string>
+    <string name="nav_hub">Hub</string>
+
+    <string name="status_unprotected">Unprotected</string>
+    <string name="status_protected">Protected</string>
+    <string name="status_connecting">Connecting</string>
+    <string name="status_probing">Scanning</string>
+    <string name="status_verifying">Verifying</string>
+    <string name="status_reconnecting">Reconnecting</string>
+    <string name="status_waiting_network">Waiting for Network</string>
+    <string name="status_disconnecting">Disconnecting</string>
+    <string name="status_error">Attention</string>
+
+    <string name="orb_tap_connect">Tap to Smart Connect</string>
+    <string name="orb_tap_disconnect">Tap to Disconnect</string>
+    <string name="orb_tap_cancel">Tap to Cancel</string>
+
+    <string name="telemetry_download">Download</string>
+    <string name="telemetry_upload">Upload</string>
+    <string name="telemetry_duration">Duration</string>
+    <string name="telemetry_total">Session Data</string>
+
+    <string name="recent_verified">Recent Verified Servers</string>
+    <string name="no_servers_yet">No servers imported yet. Open Import Hub to add configs, QR codes, or subscriptions.</string>
+    <string name="quick_import">Import Configs</string>
+    <string name="mtproto_badge_warning">App-Specific Proxy (Telegram only) — not a device-wide VPN</string>
+    <string name="arman_disclaimer">Arman VPN is an unofficial open-source client routing HTTP/1.1, H2, and H3 via Mozilla Fastly CDN using your Mozilla Account (50 GB/mo quota, restricted ports). It is distinct from paid Mozilla VPN and Firefox browser proxy.</string>
+</resources>

@@ -1,0 +1,95 @@
+package com.vegavpn.android
+
+import android.app.Application
+import android.os.StrictMode
+import com.vegavpn.core.diagnostics.OfflineCrashRecorder
+import com.vegavpn.core.diagnostics.VegaLogBuffer
+import com.vegavpn.core.model.EngineId
+import com.vegavpn.engine.amneziawg.AmneziaWgEngine
+import com.vegavpn.engine.api.VpnEngine
+import com.vegavpn.engine.arman.ArmanVpnEngine
+import com.vegavpn.engine.mtproto.MtProtoEngine
+import com.vegavpn.engine.openvpn.OpenVpn3Engine
+import com.vegavpn.engine.singbox.SingBoxEngine
+import com.vegavpn.engine.xray.XrayEngine
+import dagger.MapKey
+import dagger.Module
+import dagger.Provides
+import dagger.hilt.InstallIn
+import dagger.hilt.android.HiltAndroidApp
+import dagger.hilt.android.qualifiers.ApplicationContext
+import dagger.hilt.components.SingletonComponent
+import dagger.multibindings.IntoMap
+import android.content.Context
+import javax.inject.Singleton
+
+@HiltAndroidApp
+class VegaApp : Application() {
+    override fun onCreate() {
+        super.onCreate()
+        // Install local-only redacted crash recorder (zero Firebase/telemetry)
+        OfflineCrashRecorder(this).installUncaughtHandler()
+
+        if (BuildConfig.DEBUG) {
+            StrictMode.setThreadPolicy(
+                StrictMode.ThreadPolicy.Builder()
+                    .detectDiskReads()
+                    .detectDiskWrites()
+                    .detectNetwork()
+                    .penaltyLog()
+                    .build(),
+            )
+            StrictMode.setVmPolicy(
+                StrictMode.VmPolicy.Builder()
+                    .detectLeakedClosableObjects()
+                    .detectActivityLeaks()
+                    .penaltyLog()
+                    .build(),
+            )
+        }
+        // Zero heavy native library initialization in Application.onCreate().
+        // All engines remain 0% CPU / 0 resident child processes until requested.
+    }
+}
+
+@MapKey
+annotation class EngineKey(val value: EngineId)
+
+@Module
+@InstallIn(SingletonComponent::class)
+object AppEnginesModule {
+    @Provides
+    @Singleton
+    fun provideLogBuffer(): VegaLogBuffer = VegaLogBuffer(maxEntries = 1000)
+
+    @Provides
+    @Singleton
+    fun provideCrashRecorder(@ApplicationContext context: Context): OfflineCrashRecorder =
+        OfflineCrashRecorder(context)
+
+    @Provides @IntoMap @EngineKey(EngineId.SING_BOX) @Singleton
+    fun provideSingBox(): VpnEngine = SingBoxEngine()
+
+    @Provides @IntoMap @EngineKey(EngineId.XRAY) @Singleton
+    fun provideXray(): VpnEngine = XrayEngine()
+
+    @Provides @IntoMap @EngineKey(EngineId.OPENVPN3) @Singleton
+    fun provideOpenVpn(): VpnEngine = OpenVpn3Engine()
+
+    // Unified WireGuard + AmneziaWG engine powered by single libawg-go.so (zero duplicate wireguard-go)
+    @Provides
+    @Singleton
+    fun provideUnifiedAwgEngine(): AmneziaWgEngine = AmneziaWgEngine()
+
+    @Provides @IntoMap @EngineKey(EngineId.WIREGUARD) @Singleton
+    fun provideWireGuard(unified: AmneziaWgEngine): VpnEngine = unified
+
+    @Provides @IntoMap @EngineKey(EngineId.AMNEZIAWG) @Singleton
+    fun provideAmneziaWg(unified: AmneziaWgEngine): VpnEngine = unified
+
+    @Provides @IntoMap @EngineKey(EngineId.ARMAN_VPN) @Singleton
+    fun provideArman(): VpnEngine = ArmanVpnEngine()
+
+    @Provides @IntoMap @EngineKey(EngineId.MTPROTO) @Singleton
+    fun provideMtProto(): VpnEngine = MtProtoEngine()
+}

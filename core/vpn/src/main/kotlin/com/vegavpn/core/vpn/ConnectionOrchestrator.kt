@@ -1,0 +1,459 @@
+package com.vegavpn.core.vpn
+
+import android.app.ActivityManager
+import android.content.Context
+import android.content.Intent
+import android.net.VpnService
+import android.os.Build
+import com.vegavpn.core.database.SettingsRepository
+import com.vegavpn.core.database.VegaRepositories
+import com.vegavpn.core.diagnostics.VegaLogBuffer
+import com.vegavpn.core.model.ActiveSessionInfo
+import com.vegavpn.core.model.ConnectionState
+import com.vegavpn.core.model.CustomSmartProfileFilter
+import com.vegavpn.core.model.EngineId
+import com.vegavpn.core.model.ErrorCode
+import com.vegavpn.core.model.NormalizedServerProfile
+import com.vegavpn.core.model.SmartConnectProfileType
+import com.vegavpn.core.model.TrafficSnapshot
+import com.vegavpn.core.model.VegaError
+import com.vegavpn.core.network.ConnectivityVerifier
+import com.vegavpn.core.network.VegaNetworkMonitor
+import com.vegavpn.core.smartconnect.SmartConnectEngine
+import com.vegavpn.core.smartconnect.SmartConnectScorer
+import com.vegavpn.engine.api.ConnectionRequest
+import com.vegavpn.engine.api.EngineInitContext
+import com.vegavpn.engine.api.SocketProtector
+import com.vegavpn.engine.api.TunInterfaceProvider
+import com.vegavpn.engine.api.VpnEngine
+import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
+import java.io.File
+import java.util.UUID
+import javax.inject.Inject
+import javax.inject.Singleton
+
+/**
+ * Mutual-exclusion Connection Orchestrator owning the single VegaVpnService lifecycle.
+ * Guarantees Engine A is fully torn down and tunFd closed before Engine B starts.
+ *
+ * Exposes `connectionState` and `trafficFlow` SEPARATELY so ticking bandwidth counters
+ * never trigger root Dashboard recompositions.
+ */
+@Singleton
+class ConnectionOrchestrator @Inject constructor(
+    @ApplicationContext private val context: Context,
+    private val repos: VegaRepositories,
+    private val settingsRepository: SettingsRepository,
+    private val smartConnectEngine: SmartConnectEngine,
+    private val networkMonitor: VegaNetworkMonitor,
+    private val connectivityVerifier: ConnectivityVerifier,
+    private val logBuffer: VegaLogBuffer,
+    private val engines: Map<EngineId, @JvmSuppressWildcards VpnEngine>,
+) {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val mutex = Mutex()
+
+    private val _connectionState = MutableStateFlow<ConnectionState>(ConnectionState.Idle)
+    val connectionState: StateFlow<ConnectionState> = _connectionState.asStateFlow()
+
+    // Strictly isolated telemetry stream (Dashboard leaf composable samples at 1,000ms)
+    private val _trafficFlow = MutableStateFlow(TrafficSnapshot.EMPTY)
+    val trafficFlow: StateFlow<TrafficSnapshot> = _trafficFlow.asStateFlow()
+
+    @Volatile private var serviceRef: VegaVpnService? = null
+    @Volatile private var tunProvider: TunInterfaceProvider? = null
+    @Volatile private var socketProtector: SocketProtector? = null
+    @Volatile private var serviceReadyDeferred: CompletableDeferred<Unit>? = null
+
+    private var activeEngine: VpnEngine? = null
+    private var activeHistoryRowId: Long? = null
+    private var activeSessionStartMs: Long = 0L
+    private var statsCollectorJob: Job? = null
+    private var networkWatcherJob: Job? = null
+    private val isLowRamDevice: Boolean by lazy {
+        val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+        am?.isLowRamDevice ?: false
+    }
+
+    init {
+        observeNetworkTransitions()
+    }
+
+    fun attachService(service: VegaVpnService, tun: TunInterfaceProvider, protector: SocketProtector) {
+        serviceRef = service
+        tunProvider = tun
+        socketProtector = protector
+        serviceReadyDeferred?.complete(Unit)
+    }
+
+    fun detachService(service: VegaVpnService) {
+        if (serviceRef === service) {
+            serviceRef = null
+            tunProvider = null
+            socketProtector = null
+        }
+    }
+
+    private fun observeNetworkTransitions() {
+        networkWatcherJob?.cancel()
+        networkWatcherJob = scope.launch {
+            var previousAvailable = true
+            networkMonitor.snapshot.collect { snap ->
+                val curState = _connectionState.value
+                if (!snap.isAvailable && previousAvailable && curState is ConnectionState.Connected) {
+                    logBuffer.w(TAG, "Physical network lost; entering WaitingForNetwork instead of burning failover candidates")
+                    _connectionState.value = ConnectionState.WaitingForNetwork(curState.session.serverName)
+                } else if (snap.isAvailable && !previousAvailable && curState is ConnectionState.WaitingForNetwork) {
+                    logBuffer.i(TAG, "Physical network restored (${snap.transportLabel}); refreshing underlying network")
+                    tunProvider?.setUnderlyingNetworkReady()
+                    val lastId = settingsRepository.current().lastSelectedServerId
+                    if (!lastId.isNullOrBlank()) {
+                        scope.launch { connectServer(lastId) }
+                    }
+                } else if (snap.isAvailable && curState is ConnectionState.Connected) {
+                    tunProvider?.setUnderlyingNetworkReady()
+                }
+                previousAvailable = snap.isAvailable
+            }
+        }
+    }
+
+    suspend fun smartConnect(profileType: SmartConnectProfileType): Result<ActiveSessionInfo> = mutex.withLock {
+        val settings = settingsRepository.current()
+        if (VpnService.prepare(context) != null) {
+            val err = VegaError(ErrorCode.VPN_PERMISSION_DENIED, "VPN permission is required before connecting.")
+            _connectionState.value = ConnectionState.Error(err)
+            return@withLock Result.failure(IllegalStateException(err.message))
+        }
+
+        val customFilter = if (profileType == SmartConnectProfileType.CUSTOM) {
+            CustomSmartProfileFilter(
+                allowedEngines = settings.customAllowedEngines,
+                weights = settings.customWeights,
+            )
+        } else {
+            null
+        }
+
+        _connectionState.value = ConnectionState.Probing(profileType.label, "Filtering", 0, 0)
+        val ranked = smartConnectEngine.rankCandidates(profileType, customFilter) { stage, done, total ->
+            _connectionState.value = ConnectionState.Probing(profileType.label, stage, done, total)
+        }
+        if (ranked.isEmpty()) {
+            val err = VegaError(
+                ErrorCode.NETWORK_UNAVAILABLE,
+                "No reachable VPN server matched '${profileType.label}'. Import a valid server or check connectivity.",
+            )
+            _connectionState.value = ConnectionState.Error(err)
+            return@withLock Result.failure(IllegalStateException(err.message))
+        }
+
+        // Try top candidates sequentially with real post-connect TUN verification
+        var lastError: VegaError? = null
+        for (cand in ranked.take(3)) {
+            val res = connectInternal(cand.profile, profileType, enableKillSwitchDuringSwitch = false)
+            if (res.isSuccess) return@withLock res
+            lastError = (_connectionState.value as? ConnectionState.Error)?.error
+            logBuffer.w(TAG, "Smart Connect candidate '${cand.profile.name}' failed verification; trying next candidate")
+        }
+        val err = lastError ?: VegaError(ErrorCode.TUN_VERIFICATION_FAILED, "All shortlisted servers failed tunnel verification.")
+        _connectionState.value = ConnectionState.Error(err)
+        Result.failure(IllegalStateException(err.message))
+    }
+
+    suspend fun connectServer(serverId: String): Result<ActiveSessionInfo> = mutex.withLock {
+        val profile = repos.getServer(serverId)
+            ?: return@withLock Result.failure(IllegalArgumentException("Server not found"))
+        if (!profile.isDeviceWideVpn) {
+            val err = VegaError(
+                ErrorCode.UNSUPPORTED_OPTION,
+                "MTProto is an App-Specific Proxy for Telegram only. Open it from the Telegram tab.",
+                engineId = EngineId.MTPROTO,
+            )
+            _connectionState.value = ConnectionState.Error(err)
+            return@withLock Result.failure(IllegalStateException(err.message))
+        }
+        if (VpnService.prepare(context) != null) {
+            val err = VegaError(ErrorCode.VPN_PERMISSION_DENIED, "VPN permission is required before connecting.")
+            _connectionState.value = ConnectionState.Error(err)
+            return@withLock Result.failure(IllegalStateException(err.message))
+        }
+        connectInternal(profile, smartProfile = null, enableKillSwitchDuringSwitch = true)
+    }
+
+    suspend fun switchToNextBest(): Result<ActiveSessionInfo> {
+        val settings = settingsRepository.current()
+        return smartConnect(settings.defaultSmartProfile)
+    }
+
+    suspend fun disconnect(reason: String = "user"): Result<Unit> = mutex.withLock {
+        disconnectInternal(reason = reason, keepBlackhole = false)
+        Result.success(Unit)
+    }
+
+    private suspend fun connectInternal(
+        profile: NormalizedServerProfile,
+        smartProfile: SmartConnectProfileType?,
+        enableKillSwitchDuringSwitch: Boolean,
+    ): Result<ActiveSessionInfo> {
+        val settings = settingsRepository.current()
+        if (profile.isMissingCredentials) {
+            val err = VegaError(
+                ErrorCode.MISSING_CREDENTIALS,
+                "Server '${profile.name}' requires credentials from the Credential Vault.",
+                engineId = profile.engineId,
+            )
+            _connectionState.value = ConnectionState.Error(err)
+            return Result.failure(IllegalStateException(err.message))
+        }
+        val engine = engines[profile.engineId]
+        if (engine == null) {
+            val err = VegaError(
+                ErrorCode.ENGINE_UNAVAILABLE,
+                "Engine '${profile.engineId.displayName}' is not registered.",
+                engineId = profile.engineId,
+            )
+            _connectionState.value = ConnectionState.Error(err)
+            return Result.failure(IllegalStateException(err.message))
+        }
+
+        // Strict mutual exclusion: tear down previous engine completely BEFORE starting the next
+        if (activeEngine != null) {
+            disconnectInternal(reason = "switch", keepBlackhole = enableKillSwitchDuringSwitch && settings.killSwitchEnabled)
+        }
+
+        // Start foreground VegaVpnService & await binder/interface readiness
+        ensureServiceRunning().getOrElse { e ->
+            val err = VegaError(ErrorCode.TUN_CREATE_FAILED, "Failed to start VPN foreground service", e.message, profile.engineId)
+            _connectionState.value = ConnectionState.Error(err)
+            return Result.failure(e)
+        }
+        val tun = tunProvider ?: run {
+            val err = VegaError(ErrorCode.TUN_CREATE_FAILED, "VpnService TUN provider unavailable", engineId = profile.engineId)
+            _connectionState.value = ConnectionState.Error(err)
+            return Result.failure(IllegalStateException(err.message))
+        }
+        val protector = socketProtector ?: run {
+            val err = VegaError(ErrorCode.TUN_CREATE_FAILED, "Socket protector unavailable", engineId = profile.engineId)
+            _connectionState.value = ConnectionState.Error(err)
+            return Result.failure(IllegalStateException(err.message))
+        }
+
+        val rawConfig = repos.getServerRawConfig(profile.id).orEmpty()
+        val credentials = profile.credentialProfileId?.let { repos.resolveCredential(it) }
+
+        _connectionState.value = ConnectionState.Connecting(profile.id, profile.name, profile.engineId)
+        serviceRef?.updateForegroundNotification("VEGA VPN", "Connecting to ${profile.name} (${profile.engineId.shortLabel})…")
+
+        // Lazy native engine initialization (zero heavy init in Application.onCreate)
+        val initCtx = EngineInitContext(
+            appContext = context,
+            workingDir = File(context.noBackupFilesDir, "engines/${profile.engineId.name.lowercase()}").apply { mkdirs() },
+            cacheDir = File(context.cacheDir, "engines/${profile.engineId.name.lowercase()}").apply { mkdirs() },
+            isLowRamDevice = isLowRamDevice,
+            logger = { lvl, tag, msg ->
+                when (lvl.uppercase()) {
+                    "E" -> logBuffer.e(tag, msg)
+                    "W" -> logBuffer.w(tag, msg)
+                    "I" -> logBuffer.i(tag, msg)
+                    else -> logBuffer.d(tag, msg)
+                }
+            },
+        )
+        engine.initialize(initCtx).getOrElse { e ->
+            val err = VegaError(
+                ErrorCode.ENGINE_INIT_FAILED,
+                "${profile.engineId.shortLabel} initialization failed: ${e.message}",
+                e::class.java.simpleName,
+                profile.engineId,
+            )
+            logBuffer.e(TAG, err.message, e)
+            _connectionState.value = ConnectionState.Error(err)
+            return Result.failure(e)
+        }
+
+        val sessionId = UUID.randomUUID().toString()
+        val req = ConnectionRequest(
+            sessionId = sessionId,
+            profile = profile,
+            rawConfig = rawConfig,
+            credentials = credentials,
+            settings = settings,
+            isLowRamDevice = isLowRamDevice,
+        )
+
+        val handle = engine.startConnection(req, tun, protector).getOrElse { e ->
+            val code = when {
+                e.message?.contains("auth", ignoreCase = true) == true -> ErrorCode.AUTH_FAILED
+                e.message?.contains("quota", ignoreCase = true) == true -> ErrorCode.QUOTA_EXCEEDED
+                else -> ErrorCode.TUN_CREATE_FAILED
+            }
+            val err = VegaError(code, e.message ?: "Connection failed", engineId = profile.engineId)
+            logBuffer.e(TAG, "Start failed on ${profile.engineId.shortLabel}: ${err.message}")
+            if (!settings.killSwitchEnabled) serviceRef?.releaseAndStopForeground()
+            _connectionState.value = ConnectionState.Error(err)
+            return Result.failure(e)
+        }
+
+        activeEngine = engine
+        activeSessionStartMs = System.currentTimeMillis()
+        activeHistoryRowId = repos.startHistorySession(profile.id, profile.name, profile.engineId, profile.protocol)
+
+        // Real post-connect TUN verification (HTTPS 204 + DNS through active tunnel)
+        _connectionState.value = ConnectionState.VerifyingTraffic(profile.id, profile.name, profile.engineId)
+        val (verified, verifyRttMs) = connectivityVerifier.verifyActiveTunnel(timeoutMs = 7000L)
+        if (!verified) {
+            repos.setVerificationState(profile.id, com.vegavpn.core.model.ServerVerificationState.PROTOCOL_VALIDATED)
+            logBuffer.w(TAG, "Post-connect TUN verification failed for '${profile.name}' via ${profile.engineId.shortLabel}")
+            disconnectInternal(reason = "verification_failed", keepBlackhole = false)
+            val err = VegaError(
+                ErrorCode.TUN_VERIFICATION_FAILED,
+                "Tunnel opened via ${profile.engineId.shortLabel} but HTTPS 204 traffic verification failed.",
+                engineId = profile.engineId,
+            )
+            _connectionState.value = ConnectionState.Error(err)
+            return Result.failure(IllegalStateException(err.message))
+        }
+        repos.setVerificationState(profile.id, com.vegavpn.core.model.ServerVerificationState.TUNNEL_TRAFFIC_VERIFIED)
+
+        val session = ActiveSessionInfo(
+            sessionId = sessionId,
+            serverId = profile.id,
+            serverName = profile.name,
+            host = profile.host,
+            port = profile.port,
+            engineId = profile.engineId,
+            protocol = profile.protocol,
+            security = profile.security,
+            connectedAtEpochMs = activeSessionStartMs,
+            smartConnectProfile = smartProfile,
+            verifiedLatencyMs = verifyRttMs,
+            killSwitchActive = settings.killSwitchEnabled,
+            ipv6Blocked = !handle.hasIpv6 && settings.blockIpv6OnIpv4Only,
+        )
+        repos.markConnected(profile.id)
+        settingsRepository.update { it.copy(lastSelectedServerId = profile.id) }
+        _connectionState.value = ConnectionState.Connected(session)
+        startTrafficCollector(engine, profile.name)
+        serviceRef?.updateForegroundNotification(
+            "Connected · ${profile.name}",
+            "${profile.engineId.shortLabel} · ${verifyRttMs ?: "?"} ms",
+        )
+        logBuffer.i(TAG, "Connected & verified '${profile.name}' via ${profile.engineId.shortLabel} (${verifyRttMs}ms)")
+        return Result.success(session)
+    }
+
+    private suspend fun disconnectInternal(reason: String, keepBlackhole: Boolean) {
+        val currentName = (_connectionState.value as? ConnectionState.Connected)?.session?.serverName ?: "VPN"
+        _connectionState.value = ConnectionState.Disconnecting(currentName)
+        statsCollectorJob?.cancel()
+        statsCollectorJob = null
+
+        val lastStats = _trafficFlow.value
+        val engine = activeEngine
+        activeEngine = null
+        if (engine != null) {
+            runCatching { engine.stopConnection() }.onFailure {
+                logBuffer.e(TAG, "Engine stop error (${engine.id})", it)
+            }
+        }
+        activeHistoryRowId?.let { rowId ->
+            runCatching {
+                repos.finishHistorySession(
+                    rowId = rowId,
+                    rxBytes = lastStats.totalRxBytes,
+                    txBytes = lastStats.totalTxBytes,
+                    reason = reason,
+                    avgLatencyMs = null,
+                )
+            }
+        }
+        activeHistoryRowId = null
+        _trafficFlow.value = TrafficSnapshot.EMPTY
+
+        if (keepBlackhole) {
+            tunProvider?.updateBlackholeMode(true)
+        } else {
+            tunProvider?.updateBlackholeMode(false)
+            serviceRef?.releaseAndStopForeground()
+            _connectionState.value = ConnectionState.Idle
+        }
+        logBuffer.i(TAG, "Disconnected (reason=$reason, keepBlackhole=$keepBlackhole)")
+    }
+
+    private fun startTrafficCollector(engine: VpnEngine, serverName: String) {
+        statsCollectorJob?.cancel()
+        statsCollectorJob = scope.launch {
+            engine.statsFlow.collect { snap ->
+                val dur = ((System.currentTimeMillis() - activeSessionStartMs) / 1000L).coerceAtLeast(0L)
+                _trafficFlow.value = snap.copy(
+                    activeEngineId = engine.id,
+                    sessionDurationSec = dur,
+                    timestampEpochMs = System.currentTimeMillis(),
+                )
+                serviceRef?.updateForegroundNotification(
+                    "Connected · $serverName",
+                    "${engine.id.shortLabel} · ↓ ${formatRate(snap.rxBytesPerSec)}  ↑ ${formatRate(snap.txBytesPerSec)}",
+                )
+            }
+        }
+    }
+
+    private suspend fun ensureServiceRunning(): Result<Unit> = runCatching {
+        if (serviceRef != null && tunProvider != null) return@runCatching
+        val deferred = CompletableDeferred<Unit>()
+        serviceReadyDeferred = deferred
+        val intent = Intent(context, VegaVpnService::class.java)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            context.startForegroundService(intent)
+        } else {
+            context.startService(intent)
+        }
+        val ready = withTimeoutOrNull(6000L) { deferred.await() }
+        if (ready == null) {
+            throw IllegalStateException("Timed out waiting for VegaVpnService to bind")
+        }
+    }
+
+    /**
+     * Triggers auto-reconnect with exponential backoff (2s, 4s, 8s, 16s, 30s, max 5 attempts).
+     */
+    suspend fun retryWithBackoff(serverId: String, reason: String) {
+        for (attempt in 1..5) {
+            val delaySec = SmartConnectScorer.backoffDelaySeconds(attempt)
+            _connectionState.value = ConnectionState.Reconnecting(attempt, 5, reason, delaySec)
+            delay(delaySec * 1000L)
+            if (!networkMonitor.readCurrent().isAvailable) {
+                _connectionState.value = ConnectionState.WaitingForNetwork("Pending")
+                return
+            }
+            if (connectServer(serverId).isSuccess) return
+        }
+        _connectionState.value = ConnectionState.Error(
+            VegaError(ErrorCode.TIMEOUT, "Failed to reconnect after 5 attempts ($reason)."),
+        )
+    }
+
+    companion object {
+        private const val TAG = "Orchestrator"
+
+        fun formatRate(bps: Long): String = when {
+            bps >= 1_048_576L -> "%.1f MB/s".format(bps / 1_048_576.0)
+            bps >= 1024L -> "%.0f KB/s".format(bps / 1024.0)
+            else -> "$bps B/s"
+        }
+    }
+}

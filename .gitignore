@@ -1,0 +1,27 @@
+# Gradle & build artifacts
+.gradle/
+build/
+**/build/
+local.properties
+.idea/
+*.iml
+.cxx/
+captures/
+.kotlin/
+
+# Signing keys & secrets (NEVER COMMIT)
+*.jks
+*.keystore
+signing.properties
+keystore.properties
+google-services.json
+
+# Large cloned upstream trees & scratch binaries
+third_party/src/
+third_party/cache/
+*.part
+
+# Release outputs generated locally
+release-artifacts/
+*.apk
+*.aab

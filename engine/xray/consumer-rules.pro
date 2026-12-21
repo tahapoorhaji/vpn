@@ -1,0 +1,2 @@
+-keep class libv2ray.** { *; }
+-keep class com.vegavpn.engine.xray.** { *; }

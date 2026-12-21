@@ -1,0 +1,2 @@
+-keep class mobile.** { *; }
+-keep class com.vegavpn.engine.arman.** { *; }

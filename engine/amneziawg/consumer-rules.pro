@@ -1,0 +1,1 @@
+-keep class com.vegavpn.engine.amneziawg.AwgNativeBridge { *; }

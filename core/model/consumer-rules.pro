@@ -1,0 +1,1 @@
+-keepclassmembers @androidx.compose.runtime.Immutable class * { *; }
