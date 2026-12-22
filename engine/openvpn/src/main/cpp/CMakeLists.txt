@@ -32,6 +32,7 @@ target_include_directories(vega_lz4 PUBLIC ${LZ4_DIR}/lib)
 add_library(vega_openvpn3 SHARED
     vega_openvpn3_jni.cpp
     ${OVPN3_DIR}/client/ovpncli.cpp
+    ${OVPN3_DIR}/openvpn/crypto/data_epoch.cpp
 )
 
 target_include_directories(vega_openvpn3 PRIVATE
