@@ -93,8 +93,13 @@ public:
         return true;
     }
 
-    bool tun_builder_add_dns_server(const std::string& address, bool) override {
-        last_dns_ = address;
+    bool tun_builder_set_dns_options(const openvpn::DnsOptions& dns) override {
+        for (const auto& entry : dns.servers) {
+            if (!entry.second.addresses.empty()) {
+                last_dns_ = entry.second.addresses.front().address;
+                return true;
+            }
+        }
         return true;
     }
 
@@ -163,7 +168,8 @@ Java_com_vegavpn_engine_openvpn_OpenVpn3NativeBridge_nativeEvalConfig(
     cfg.content = c ? c : "";
     env->ReleaseStringUTFChars(configContent, c);
 
-    openvpn::ClientAPI::EvalConfig eval = openvpn::ClientAPI::OpenVPNClientHelper::eval_config_static(cfg);
+    openvpn::ClientAPI::OpenVPNClientHelper helper;
+    openvpn::ClientAPI::EvalConfig eval = helper.eval_config(cfg);
     if (eval.error) {
         std::string msg = "ERROR:" + eval.message;
         return env->NewStringUTF(msg.c_str());

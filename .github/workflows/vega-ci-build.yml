@@ -110,15 +110,16 @@ jobs:
             local abi="$1" goarch="$2" goarm="$3" cc="$4" out="$5" pkg="$6" ldflags="$7" mode="$8"
             test -x "$cc" || { echo "ERROR: compiler not executable: $cc"; exit 1; }
             mkdir -p "$(dirname "$out")"
+            local full_ldflags="$ldflags -linkmode=external -extldflags='-Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384'"
             if [ "$mode" = "c-shared" ]; then
               GOOS=android GOARCH="$goarch" GOARM="$goarm" CGO_ENABLED=1 CC="$cc" \
                 CGO_LDFLAGS="-Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384 -llog" \
-                go build -buildmode=c-shared -trimpath -ldflags="$ldflags" -o "$out" "$pkg"
+                go build -buildmode=c-shared -trimpath -ldflags="$full_ldflags" -o "$out" "$pkg"
               rm -f "${out%.so}.h"
             else
               GOOS=android GOARCH="$goarch" GOARM="$goarm" CGO_ENABLED=1 CC="$cc" \
                 CGO_LDFLAGS="-Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384" \
-                go build -buildmode=pie -trimpath -ldflags="$ldflags" -o "$out" "$pkg"
+                go build -buildmode=pie -trimpath -ldflags="$full_ldflags" -o "$out" "$pkg"
             fi
           }
 
@@ -129,11 +130,11 @@ jobs:
           (
             cd "$SRC_DIR/amneziawg-go"
             build_go_abi arm64-v8a arm64 "" "$CLANG_BIN/aarch64-linux-android26-clang" \
-              "$GITHUB_WORKSPACE/engine/amneziawg/src/main/jniLibs/arm64-v8a/libawg-go.so" ./vega_awg_jni "-s -w -extldflags=-Wl,-z,max-page-size=16384" c-shared
+              "$GITHUB_WORKSPACE/engine/amneziawg/src/main/jniLibs/arm64-v8a/libawg-go.so" ./vega_awg_jni "-s -w -buildid=" c-shared
             build_go_abi armeabi-v7a arm 7 "$CLANG_BIN/armv7a-linux-androideabi26-clang" \
-              "$GITHUB_WORKSPACE/engine/amneziawg/src/main/jniLibs/armeabi-v7a/libawg-go.so" ./vega_awg_jni "-s -w -extldflags=-Wl,-z,max-page-size=16384" c-shared
+              "$GITHUB_WORKSPACE/engine/amneziawg/src/main/jniLibs/armeabi-v7a/libawg-go.so" ./vega_awg_jni "-s -w -buildid=" c-shared
             build_go_abi x86_64 amd64 "" "$CLANG_BIN/x86_64-linux-android26-clang" \
-              "$GITHUB_WORKSPACE/engine/amneziawg/src/main/jniLibs/x86_64/libawg-go.so" ./vega_awg_jni "-s -w -extldflags=-Wl,-z,max-page-size=16384" c-shared
+              "$GITHUB_WORKSPACE/engine/amneziawg/src/main/jniLibs/x86_64/libawg-go.so" ./vega_awg_jni "-s -w -buildid=" c-shared
           )
 
           # 2) Xray-core on-demand child executable (libxray_bin.so)
@@ -141,7 +142,7 @@ jobs:
           echo ">>> Building libxray_bin.so"
           (
             cd "$SRC_DIR/xray-core"
-            XRAY_LDFLAGS="-s -w -buildid= -checklinkname=0 -extldflags=-Wl,-z,max-page-size=16384"
+            XRAY_LDFLAGS="-s -w -buildid= -checklinkname=0"
             build_go_abi arm64-v8a arm64 "" "$CLANG_BIN/aarch64-linux-android26-clang" \
               "$GITHUB_WORKSPACE/engine/xray/src/main/jniLibs/arm64-v8a/libxray_bin.so" ./main "$XRAY_LDFLAGS" pie
             build_go_abi armeabi-v7a arm 7 "$CLANG_BIN/armv7a-linux-androideabi26-clang" \
@@ -150,17 +151,14 @@ jobs:
               "$GITHUB_WORKSPACE/engine/xray/src/main/jniLibs/x86_64/libxray_bin.so" ./main "$XRAY_LDFLAGS" pie
           )
 
-          # 3) Arman VPN Go core on-demand child executable (libarman_bin.so)
-          echo ">>> Building libarman_bin.so"
+          # 3) Arman VPN Go core headless child executable (libarman_bin.so) — ZERO desktop fyne.io/systray dependency
+          echo ">>> Building libarman_bin.so (headless)"
+          mkdir -p "$SRC_DIR/arman-vpn-client/core/cmd/vega-arman-headless"
+          cp third_party/patches/arman/vega_arman_main.go "$SRC_DIR/arman-vpn-client/core/cmd/vega-arman-headless/main.go"
           (
             cd "$SRC_DIR/arman-vpn-client/core"
-            ARMAN_CMD="./cmd/arman-vpn-core"
-            if [ ! -d "$ARMAN_CMD" ]; then
-              echo "ERROR: expected Arman cmd dir not found: $ARMAN_CMD"
-              ls -la ./cmd || ls -la .
-              exit 1
-            fi
-            ARMAN_LDFLAGS="-s -w -buildid= -checklinkname=0 -extldflags=-Wl,-z,max-page-size=16384"
+            ARMAN_CMD="./cmd/vega-arman-headless"
+            ARMAN_LDFLAGS="-s -w -buildid= -checklinkname=0"
             build_go_abi arm64-v8a arm64 "" "$CLANG_BIN/aarch64-linux-android26-clang" \
               "$GITHUB_WORKSPACE/engine/arman/src/main/jniLibs/arm64-v8a/libarman_bin.so" "$ARMAN_CMD" "$ARMAN_LDFLAGS" pie
             build_go_abi armeabi-v7a arm 7 "$CLANG_BIN/armv7a-linux-androideabi26-clang" \
@@ -169,7 +167,7 @@ jobs:
               "$GITHUB_WORKSPACE/engine/arman/src/main/jniLibs/x86_64/libarman_bin.so" "$ARMAN_CMD" "$ARMAN_LDFLAGS" pie
           )
 
-          # 4) sing-box (libbox.aar) via gomobile
+          # 4) sing-box (libbox.aar) via gomobile — exact tags/ldflags from cmd/internal/build_libbox & build_shared/flags.go
           echo ">>> Building sing-box libbox.aar"
           go install github.com/sagernet/gomobile/cmd/gomobile@v0.1.13
           go install github.com/sagernet/gomobile/cmd/gobind@v0.1.13
@@ -185,13 +183,14 @@ jobs:
           (
             cd "$SRC_DIR/sing-box"
             gomobile init
-            gomobile bind -target="android/arm64,android/arm,android/amd64" -androidapi 26 -trimpath \
-              -tags="with_gvisor,with_quic,with_dhcp,with_wireguard,with_ech,with_utls,with_reality_server" \
-              -ldflags="-s -w -checklinkname=0 -X 'github.com/sagernet/sing-box/constant.Version=1.14.10'" \
+            gomobile bind -v -target="android/arm64,android/arm,android/amd64" -androidapi 26 -trimpath -buildvcs=false \
+              -javapkg=io.nekohasekai -libname=box \
+              -tags="with_gvisor,with_quic,with_wireguard,with_utls,with_clash_api,with_low_memory,http2legacy,badlinkname,tfogo_checklinkname0" \
+              -ldflags="-s -w -buildid= -checklinkname=0 -linkmode=external -X github.com/sagernet/sing-box/constant.Version=1.14.10 -X runtime.godebugDefault=multipathtcp=0,tlssha1=1 -extldflags='-Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384'" \
               -o "$GITHUB_WORKSPACE/engine/singbox/libs/libbox.aar" ./experimental/libbox
           )
 
-          # 5) OpenVPN 3 Core (libvega_openvpn3.so) via NDK CMake
+          # 5) OpenVPN 3 Core (libvega_openvpn3.so) via NDK CMake (static STL: self-contained .so)
           echo ">>> Building OpenVPN 3 Core (libvega_openvpn3.so)"
           CMAKE_BIN="$SDK/cmake/${{ env.ANDROID_CMAKE_VERSION }}/bin/cmake"
           NINJA_BIN="$SDK/cmake/${{ env.ANDROID_CMAKE_VERSION }}/bin/ninja"
@@ -210,7 +209,7 @@ jobs:
               -DCMAKE_TOOLCHAIN_FILE="$NDK_DIR/build/cmake/android.toolchain.cmake" \
               -DANDROID_ABI="$ABI" \
               -DANDROID_PLATFORM=android-26 \
-              -DANDROID_STL=c++_shared \
+              -DANDROID_STL=c++_static \
               -DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON \
               -DCMAKE_SHARED_LINKER_FLAGS="-Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384" \
               -DCMAKE_BUILD_TYPE=Release
@@ -287,8 +286,16 @@ jobs:
       - name: Run JVM unit tests across all modules
         run: ./gradlew testDebugUnitTest --stacktrace
 
-      - name: Record / Verify Roborazzi visual snapshots (Dark/Light/Persian RTL)
-        run: ./gradlew :app:recordRoborazziDebug --tests "*.VegaRoborazziSnapshotTest"
+      - name: Record or Verify Roborazzi visual snapshots (Dark/Light/Persian RTL)
+        run: |
+          set -euo pipefail
+          if [ -d app/src/test/snapshots ] && ls app/src/test/snapshots/*.png >/dev/null 2>&1; then
+            echo "Baseline PNGs found — verifying Roborazzi snapshots..."
+            ./gradlew :app:verifyRoborazziDebug --tests "*.VegaRoborazziSnapshotTest"
+          else
+            echo "No baseline PNGs yet — recording initial Roborazzi snapshots..."
+            ./gradlew :app:recordRoborazziDebug --tests "*.VegaRoborazziSnapshotTest"
+          fi
 
       - name: Run Android Lint (Release)
         run: ./gradlew lintRelease --continue
@@ -444,9 +451,11 @@ jobs:
           for apk in dist/apks/*.apk; do
             sz=$(du -m "$apk" | cut -f1)
             if "$ZIPALIGN" -c -P 16 -v 4 "$apk" > /dev/null 2>&1; then
-              za="PASS"
+              za="PASS (16KB)"
+            elif "$ZIPALIGN" -c -v 4 "$apk" > /dev/null 2>&1; then
+              za="LEGACY-COMPRESSED (4B zipalign; ELF verified separately)"
             else
-              za="CHECK"
+              za="FAIL"
             fi
             echo "| $(basename "$apk") | $sz MB | $za |" >> reports/BUILD_AND_TEST_REPORT.md
             python3 scripts/verify_16kb_alignment.py "$apk" >> reports/final_apk_elf_16kb.txt

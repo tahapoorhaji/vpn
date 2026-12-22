@@ -4,7 +4,8 @@ project(vega_openvpn3 LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
-# Mandatory 16 KB ELF page-size alignment
+# Mandatory 16 KB ELF page-size alignment + position-independent static deps
+set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 add_link_options(-Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384)
 
 set(TP_DIR ${CMAKE_CURRENT_SOURCE_DIR}/third_party)
@@ -41,10 +42,10 @@ target_include_directories(vega_openvpn3 PRIVATE
 
 target_compile_definitions(vega_openvpn3 PRIVATE
     ASIO_STANDALONE
+    USE_ASIO
     USE_MBEDTLS
     HAVE_LZ4
     OPENVPN_PLATFORM_ANDROID
-    OPENVPN_USE_TUN_BUILDER
     _REENTRANT
 )
 
