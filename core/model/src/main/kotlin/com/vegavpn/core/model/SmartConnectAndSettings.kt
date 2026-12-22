@@ -125,6 +125,22 @@ data class UserSettings(
     val biometricRevealEnabled: Boolean = false,
     val reducedMotionOverride: Boolean = false,
     val onboardingCompleted: Boolean = false,
+    // Version 2 Throughput & Anti-DPI Engine Settings
+    val tunStack: TunStackMode = TunStackMode.MIXED,
+    val fakeIpEnabled: Boolean = true,
+    val preferIpv4Dns: Boolean = true,
+    val tlsFragmentEnabled: Boolean = false,
+    val ovpnMobileMssfix: Boolean = false,
+    val ovpnLegacyCompression: Boolean = false,
+    val smartConnectRuleOrder: List<SmartConnectProfileType> = listOf(
+        SmartConnectProfileType.AUTO,
+        SmartConnectProfileType.GAMING,
+        SmartConnectProfileType.STREAMING,
+        SmartConnectProfileType.BROWSING,
+        SmartConnectProfileType.DOWNLOAD,
+        SmartConnectProfileType.PRIVACY,
+        SmartConnectProfileType.TELEGRAM,
+    ),
 )
 
 @Immutable

@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -24,8 +23,10 @@ import androidx.compose.ui.unit.dp
 import com.vegavpn.core.designsystem.R as DsR
 import com.vegavpn.core.designsystem.TitaniumCard
 import com.vegavpn.core.designsystem.VegaColors
+import com.vegavpn.core.designsystem.VegaFilterChip
 import com.vegavpn.core.designsystem.VegaIcons
 import com.vegavpn.core.designsystem.VegaPrimaryButton
+import com.vegavpn.core.designsystem.VegaScreenScaffold
 import com.vegavpn.core.designsystem.VegaTokens
 import com.vegavpn.core.model.AppLanguage
 
@@ -35,56 +36,58 @@ fun OnboardingScreen(
     onSelectLanguage: (AppLanguage) -> Unit,
     onFinish: () -> Unit,
 ) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(VegaTokens.SpaceXl),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
-    ) {
-        Icon(VegaIcons.ShieldCheck, contentDescription = null, tint = VegaColors.EmeraldPulse, modifier = Modifier.size(64.dp))
-        Spacer(Modifier.height(14.dp))
-        Text(stringResource(DsR.string.brand_name), style = MaterialTheme.typography.displayLarge)
-        Spacer(Modifier.height(6.dp))
-        Text(
-            stringResource(DsR.string.brand_tagline),
-            style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center,
-        )
-        Spacer(Modifier.height(VegaTokens.SpaceXl))
-        TitaniumCard(modifier = Modifier.fillMaxWidth()) {
-            Text(stringResource(DsR.string.onboarding_modes_title), style = MaterialTheme.typography.titleMedium)
-            Spacer(Modifier.height(VegaTokens.SpaceSm))
-            Text(stringResource(DsR.string.onboarding_mode_vpn), style = MaterialTheme.typography.bodyMedium)
-            Spacer(Modifier.height(4.dp))
-            Text(stringResource(DsR.string.onboarding_mode_split), style = MaterialTheme.typography.bodyMedium)
-            Spacer(Modifier.height(4.dp))
-            Text(stringResource(DsR.string.onboarding_mode_mtproto), style = MaterialTheme.typography.bodyMedium)
-            Spacer(Modifier.height(VegaTokens.SpaceMd))
+    VegaScreenScaffold {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(VegaTokens.SpaceXl),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+        ) {
+            Icon(VegaIcons.ShieldCheck, contentDescription = null, tint = VegaColors.EmeraldPulse, modifier = Modifier.size(64.dp))
+            Spacer(Modifier.height(14.dp))
+            Text(stringResource(DsR.string.brand_name), style = MaterialTheme.typography.displayLarge)
+            Spacer(Modifier.height(6.dp))
             Text(
-                stringResource(DsR.string.onboarding_privacy_note),
-                style = MaterialTheme.typography.labelSmall,
-                color = VegaColors.EmeraldGlow,
+                stringResource(DsR.string.brand_tagline),
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
             )
-        }
-        Spacer(Modifier.height(VegaTokens.SpaceLg))
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            AppLanguage.entries.forEach { lang ->
-                FilterChip(
-                    selected = selectedLanguage == lang,
-                    onClick = { onSelectLanguage(lang) },
-                    label = { Text(lang.nativeName) },
+            Spacer(Modifier.height(VegaTokens.SpaceXl))
+            TitaniumCard(modifier = Modifier.fillMaxWidth()) {
+                Text(stringResource(DsR.string.onboarding_modes_title), style = MaterialTheme.typography.titleMedium)
+                Spacer(Modifier.height(VegaTokens.SpaceSm))
+                Text(stringResource(DsR.string.onboarding_mode_vpn), style = MaterialTheme.typography.bodyMedium)
+                Spacer(Modifier.height(4.dp))
+                Text(stringResource(DsR.string.onboarding_mode_split), style = MaterialTheme.typography.bodyMedium)
+                Spacer(Modifier.height(4.dp))
+                Text(stringResource(DsR.string.onboarding_mode_mtproto), style = MaterialTheme.typography.bodyMedium)
+                Spacer(Modifier.height(VegaTokens.SpaceMd))
+                Text(
+                    stringResource(DsR.string.onboarding_privacy_note),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = VegaColors.EmeraldGlow,
                 )
             }
+            Spacer(Modifier.height(VegaTokens.SpaceLg))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                AppLanguage.entries.forEach { lang ->
+                    VegaFilterChip(
+                        label = lang.nativeName,
+                        selected = selectedLanguage == lang,
+                        onClick = { onSelectLanguage(lang) },
+                    )
+                }
+            }
+            Spacer(Modifier.height(20.dp))
+            VegaPrimaryButton(
+                text = stringResource(DsR.string.onboarding_start),
+                onClick = onFinish,
+                icon = VegaIcons.ArrowRight,
+                modifier = Modifier.fillMaxWidth(),
+            )
         }
-        Spacer(Modifier.height(20.dp))
-        VegaPrimaryButton(
-            text = stringResource(DsR.string.onboarding_start),
-            onClick = onFinish,
-            icon = VegaIcons.ArrowRight,
-            modifier = Modifier.fillMaxWidth(),
-        )
     }
 }

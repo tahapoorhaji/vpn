@@ -14,7 +14,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -30,17 +29,23 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
+import com.dokar.sonner.ToastType
 import com.vegavpn.core.database.VegaRepositories
 import com.vegavpn.core.designsystem.LocalVegaColors
+import com.vegavpn.core.designsystem.LocalVegaToaster
 import com.vegavpn.core.designsystem.MonoMetricText
 import com.vegavpn.core.designsystem.R as DsR
 import com.vegavpn.core.designsystem.TitaniumCard
 import com.vegavpn.core.designsystem.VegaColors
 import com.vegavpn.core.designsystem.VegaIcons
 import com.vegavpn.core.designsystem.VegaPrimaryButton
+import com.vegavpn.core.designsystem.VegaScreenScaffold
 import com.vegavpn.core.designsystem.VegaSecondaryButton
+import com.vegavpn.core.designsystem.VegaSectionHeader
 import com.vegavpn.core.designsystem.VegaStateBanner
+import com.vegavpn.core.designsystem.VegaTextField
 import com.vegavpn.core.designsystem.VegaTokens
+import com.vegavpn.core.designsystem.showVegaToast
 import com.vegavpn.core.model.AuthRequirement
 import com.vegavpn.core.model.CapabilityFlag
 import com.vegavpn.core.model.CredentialKind
@@ -126,73 +131,80 @@ fun ArmanAccountScreen(viewModel: ArmanAccountViewModel = hiltViewModel()) {
     val hasToken by viewModel.hasSavedToken.collectAsStateWithLifecycle()
     val statusEvent by viewModel.statusEvent.collectAsStateWithLifecycle()
     var tokenInput by remember { mutableStateOf("") }
+    val toaster = LocalVegaToaster.current
+    val savedMsg = stringResource(DsR.string.arman_saved_msg)
+    val clearedMsg = stringResource(DsR.string.arman_cleared_msg)
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(VegaTokens.SpaceLg),
-        verticalArrangement = Arrangement.spacedBy(VegaTokens.SpaceMd),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(VegaIcons.User, null, tint = VegaColors.EmeraldPulse, modifier = Modifier.size(28.dp))
-            Spacer(Modifier.width(8.dp))
-            Text(stringResource(DsR.string.arman_title), style = MaterialTheme.typography.headlineMedium)
-        }
-        TitaniumCard(modifier = Modifier.fillMaxWidth(), accentBorder = VegaColors.AmberCaution.copy(alpha = 0.55f)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(VegaIcons.AlertTriangle, null, tint = VegaColors.AmberCaution, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Text(stringResource(DsR.string.arman_distinction_title), style = MaterialTheme.typography.titleMedium, color = VegaColors.AmberCaution)
+    VegaScreenScaffold {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(VegaTokens.SpaceLg),
+            verticalArrangement = Arrangement.spacedBy(VegaTokens.SpaceMd),
+        ) {
+            VegaSectionHeader(title = stringResource(DsR.string.arman_title), icon = VegaIcons.User)
+            TitaniumCard(modifier = Modifier.fillMaxWidth(), accentBorder = VegaColors.AmberCaution.copy(alpha = 0.55f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(VegaIcons.AlertTriangle, null, tint = VegaColors.AmberCaution, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(stringResource(DsR.string.arman_distinction_title), style = MaterialTheme.typography.titleMedium, color = VegaColors.AmberCaution)
+                }
+                Spacer(Modifier.height(6.dp))
+                Text(stringResource(DsR.string.arman_disclaimer), style = MaterialTheme.typography.bodyMedium)
+                Spacer(Modifier.height(6.dp))
+                MonoMetricText(stringResource(DsR.string.arman_ports_note), color = VegaColors.AmberCaution, fontSizeSp = 11f)
+                Spacer(Modifier.height(4.dp))
+                Text(stringResource(DsR.string.arman_gaming_excluded), style = MaterialTheme.typography.labelSmall, color = LocalVegaColors.current.textMuted)
             }
-            Spacer(Modifier.height(6.dp))
-            Text(stringResource(DsR.string.arman_disclaimer), style = MaterialTheme.typography.bodyMedium)
-            Spacer(Modifier.height(6.dp))
-            MonoMetricText(stringResource(DsR.string.arman_ports_note), color = VegaColors.AmberCaution, fontSizeSp = 11f)
-            Spacer(Modifier.height(4.dp))
-            Text(stringResource(DsR.string.arman_gaming_excluded), style = MaterialTheme.typography.labelSmall, color = LocalVegaColors.current.textMuted)
-        }
-        TitaniumCard(modifier = Modifier.fillMaxWidth()) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    if (hasToken) VegaIcons.CheckCircle else VegaIcons.AlertTriangle,
-                    null,
-                    tint = if (hasToken) VegaColors.EmeraldPulse else VegaColors.AmberCaution,
-                    modifier = Modifier.size(18.dp),
+            TitaniumCard(modifier = Modifier.fillMaxWidth()) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        if (hasToken) VegaIcons.CheckCircle else VegaIcons.AlertTriangle,
+                        null,
+                        tint = if (hasToken) VegaColors.EmeraldPulse else VegaColors.AmberCaution,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(stringResource(if (hasToken) DsR.string.arman_signed_in else DsR.string.arman_signed_out))
+                }
+                Spacer(Modifier.height(10.dp))
+                VegaTextField(
+                    value = tokenInput,
+                    onValueChange = { tokenInput = it },
+                    label = stringResource(DsR.string.arman_token_label),
+                    visualTransformation = PasswordVisualTransformation(),
+                    singleLine = true,
                 )
-                Spacer(Modifier.width(8.dp))
-                Text(stringResource(if (hasToken) DsR.string.arman_signed_in else DsR.string.arman_signed_out))
-            }
-            Spacer(Modifier.height(10.dp))
-            OutlinedTextField(
-                value = tokenInput,
-                onValueChange = { tokenInput = it },
-                label = { Text(stringResource(DsR.string.arman_token_label)) },
-                visualTransformation = PasswordVisualTransformation(),
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Spacer(Modifier.height(12.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                VegaPrimaryButton(
-                    text = stringResource(DsR.string.arman_seal_token),
-                    onClick = { viewModel.saveMozillaSessionToken(tokenInput); tokenInput = "" },
-                    enabled = tokenInput.isNotBlank(),
-                    icon = VegaIcons.Key,
-                )
-                if (hasToken) {
-                    VegaSecondaryButton(
-                        text = stringResource(DsR.string.arman_sign_out),
-                        onClick = viewModel::clearToken,
+                Spacer(Modifier.height(12.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    VegaPrimaryButton(
+                        text = stringResource(DsR.string.arman_seal_token),
+                        onClick = {
+                            viewModel.saveMozillaSessionToken(tokenInput)
+                            tokenInput = ""
+                            toaster?.showVegaToast(savedMsg, ToastType.Success)
+                        },
+                        enabled = tokenInput.isNotBlank(),
+                        icon = VegaIcons.Key,
+                    )
+                    if (hasToken) {
+                        VegaSecondaryButton(
+                            text = stringResource(DsR.string.arman_sign_out),
+                            onClick = {
+                                viewModel.clearToken()
+                                toaster?.showVegaToast(clearedMsg, ToastType.Normal)
+                            },
+                        )
+                    }
+                }
+                statusEvent?.let { saved ->
+                    Spacer(Modifier.height(10.dp))
+                    VegaStateBanner(
+                        message = if (saved) savedMsg else clearedMsg,
+                        isError = false,
                     )
                 }
-            }
-            statusEvent?.let { saved ->
-                Spacer(Modifier.height(10.dp))
-                VegaStateBanner(
-                    message = stringResource(if (saved) DsR.string.arman_saved_msg else DsR.string.arman_cleared_msg),
-                    isError = false,
-                )
             }
         }
     }

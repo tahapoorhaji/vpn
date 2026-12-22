@@ -37,6 +37,7 @@ import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -65,12 +66,16 @@ import com.vegavpn.android.screens.OnboardingScreen
 import com.vegavpn.android.screens.ServerDetailsScreen
 import com.vegavpn.core.database.SettingsRepository
 import com.vegavpn.core.designsystem.LocalVegaColors
+import com.vegavpn.core.designsystem.LocalVegaToaster
 import com.vegavpn.core.designsystem.R as DsR
-import com.vegavpn.core.designsystem.TitaniumCard
 import com.vegavpn.core.designsystem.VegaColors
 import com.vegavpn.core.designsystem.VegaIcons
+import com.vegavpn.core.designsystem.VegaListItem
+import com.vegavpn.core.designsystem.VegaSectionHeader
 import com.vegavpn.core.designsystem.VegaTheme
+import com.vegavpn.core.designsystem.VegaToastHost
 import com.vegavpn.core.designsystem.VegaTokens
+import com.vegavpn.core.designsystem.rememberVegaToasterState
 import com.vegavpn.core.model.ThemeMode
 import com.vegavpn.core.model.UserSettings
 import com.vegavpn.core.parser.ImportAndSubscriptionManager
@@ -139,25 +144,31 @@ class MainActivity : AppCompatActivity() {
                 ThemeMode.SYSTEM -> isSystemInDarkTheme()
             }
             VegaTheme(darkTheme = darkTheme, reducedMotionOverride = settings.reducedMotionOverride) {
-                if (!settings.onboardingCompleted) {
-                    OnboardingScreen(
-                        selectedLanguage = settings.language,
-                        onSelectLanguage = { lang ->
-                            lifecycleScope.launch {
-                                settingsRepository.update { it.copy(language = lang) }
-                                AppCompatDelegate.setApplicationLocales(LocaleListCompat.forLanguageTags(lang.tag))
-                            }
-                        },
-                        onFinish = {
-                            lifecycleScope.launch {
-                                settingsRepository.update { it.copy(onboardingCompleted = true) }
-                            }
-                        },
-                    )
-                } else {
-                    VegaRootScaffold(
-                        onRequestVpnPermission = { onGranted -> requestVpnPermission(onGranted) },
-                    )
+                val toaster = rememberVegaToasterState()
+                CompositionLocalProvider(LocalVegaToaster provides toaster) {
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        if (!settings.onboardingCompleted) {
+                            OnboardingScreen(
+                                selectedLanguage = settings.language,
+                                onSelectLanguage = { lang ->
+                                    lifecycleScope.launch {
+                                        settingsRepository.update { it.copy(language = lang) }
+                                        AppCompatDelegate.setApplicationLocales(LocaleListCompat.forLanguageTags(lang.tag))
+                                    }
+                                },
+                                onFinish = {
+                                    lifecycleScope.launch {
+                                        settingsRepository.update { it.copy(onboardingCompleted = true) }
+                                    }
+                                },
+                            )
+                        } else {
+                            VegaRootScaffold(
+                                onRequestVpnPermission = { onGranted -> requestVpnPermission(onGranted) },
+                            )
+                        }
+                        VegaToastHost(toaster = toaster)
+                    }
                 }
             }
         }
@@ -379,31 +390,19 @@ private fun HubMenuScreen(onNavigate: (String) -> Unit) {
     ) {
         item {
             Spacer(Modifier.height(10.dp))
-            Text(stringResource(DsR.string.nav_hub), style = MaterialTheme.typography.headlineMedium)
+            VegaSectionHeader(title = stringResource(DsR.string.nav_hub), icon = VegaIcons.Grid)
             Spacer(Modifier.height(4.dp))
         }
         items(entries, key = { it.route }) { entry ->
-            TitaniumCard(
-                modifier = Modifier.fillMaxWidth(),
+            VegaListItem(
+                title = stringResource(entry.titleRes),
+                subtitle = stringResource(entry.subtitleRes),
+                leadingIcon = entry.icon,
                 onClick = { onNavigate(entry.route) },
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(entry.icon, null, tint = VegaColors.EmeraldPulse)
-                    Spacer(Modifier.width(12.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(stringResource(entry.titleRes), style = MaterialTheme.typography.titleMedium)
-                        Text(
-                            stringResource(entry.subtitleRes),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = LocalVegaColors.current.textMuted,
-                        )
-                    }
+                trailing = {
                     Icon(VegaIcons.ArrowRight, null, tint = LocalVegaColors.current.textMuted)
-                }
-            }
+                },
+            )
         }
         item { Spacer(Modifier.height(24.dp)) }
     }

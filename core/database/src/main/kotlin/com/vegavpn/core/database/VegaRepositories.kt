@@ -67,6 +67,10 @@ fun ServerEntity.toDomain(): NormalizedServerProfile = NormalizedServerProfile(
     verificationState = runCatching {
         com.vegavpn.core.model.ServerVerificationState.valueOf(verificationState)
     }.getOrDefault(com.vegavpn.core.model.ServerVerificationState.UNVERIFIED),
+    preferredEngineOverride = runCatching {
+        com.vegavpn.core.model.EngineOverrideMode.valueOf(preferredEngineOverride)
+    }.getOrDefault(com.vegavpn.core.model.EngineOverrideMode.AUTO),
+    favoriteOrder = favoriteOrder,
 )
 
 fun NormalizedServerProfile.toEntity(encryptedRawPayload: ByteArray?): ServerEntity = ServerEntity(
@@ -109,6 +113,8 @@ fun NormalizedServerProfile.toEntity(encryptedRawPayload: ByteArray?): ServerEnt
     hasInlineSecrets = hasInlineSecrets,
     encryptedRawPayload = encryptedRawPayload,
     verificationState = verificationState.name,
+    preferredEngineOverride = preferredEngineOverride.name,
+    favoriteOrder = favoriteOrder,
 )
 
 fun SubscriptionEntity.toDomain(): SubscriptionModel = SubscriptionModel(
@@ -207,6 +213,16 @@ class VegaRepositories @Inject constructor(
 
     suspend fun updateServerOverrides(serverId: String, dns: String?, mtu: Int?) =
         serverDao.updateServerOverrides(serverId, dns?.ifBlank { null }, mtu, System.currentTimeMillis())
+
+    suspend fun updatePreferredEngineOverride(serverId: String, mode: com.vegavpn.core.model.EngineOverrideMode) =
+        serverDao.updatePreferredEngineOverride(serverId, mode.name, System.currentTimeMillis())
+
+    suspend fun reorderFavorites(orderedIds: List<String>) {
+        val now = System.currentTimeMillis()
+        orderedIds.forEachIndexed { index, id ->
+            serverDao.updateFavoriteOrder(id, index, now)
+        }
+    }
 
     suspend fun deleteServer(id: String) = serverDao.deleteById(id)
 

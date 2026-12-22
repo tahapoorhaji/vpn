@@ -14,11 +14,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -42,12 +38,19 @@ import com.vegavpn.core.designsystem.MonoMetricText
 import com.vegavpn.core.designsystem.R as DsR
 import com.vegavpn.core.designsystem.TitaniumCard
 import com.vegavpn.core.designsystem.VegaColors
+import com.vegavpn.core.designsystem.VegaDangerButton
 import com.vegavpn.core.designsystem.VegaDialog
 import com.vegavpn.core.designsystem.VegaEmptyState
+import com.vegavpn.core.designsystem.VegaIconButton
 import com.vegavpn.core.designsystem.VegaIcons
 import com.vegavpn.core.designsystem.VegaPrimaryButton
+import com.vegavpn.core.designsystem.VegaProgressBar
+import com.vegavpn.core.designsystem.VegaScreenScaffold
 import com.vegavpn.core.designsystem.VegaSecondaryButton
+import com.vegavpn.core.designsystem.VegaSectionHeader
 import com.vegavpn.core.designsystem.VegaStateBanner
+import com.vegavpn.core.designsystem.VegaSwitch
+import com.vegavpn.core.designsystem.VegaTextField
 import com.vegavpn.core.designsystem.VegaTokens
 import com.vegavpn.core.model.SubscriptionModel
 import com.vegavpn.core.parser.ImportAndSubscriptionManager
@@ -127,7 +130,7 @@ fun SubscriptionsScreen(viewModel: SubscriptionsViewModel = hiltViewModel()) {
                     },
                     modifier = Modifier.weight(1f),
                 )
-                VegaPrimaryButton(
+                VegaDangerButton(
                     text = stringResource(DsR.string.action_delete),
                     icon = VegaIcons.Trash,
                     onClick = {
@@ -141,6 +144,7 @@ fun SubscriptionsScreen(viewModel: SubscriptionsViewModel = hiltViewModel()) {
         }
     }
 
+    VegaScreenScaffold {
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
@@ -149,28 +153,23 @@ fun SubscriptionsScreen(viewModel: SubscriptionsViewModel = hiltViewModel()) {
     ) {
         item {
             Spacer(Modifier.height(10.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(VegaIcons.CloudSync, null, tint = VegaColors.EmeraldPulse, modifier = Modifier.size(26.dp))
-                Spacer(Modifier.width(8.dp))
-                Text(stringResource(DsR.string.sub_title), style = MaterialTheme.typography.headlineMedium)
-            }
+            VegaSectionHeader(title = stringResource(DsR.string.sub_title), icon = VegaIcons.CloudSync)
             Spacer(Modifier.height(VegaTokens.SpaceSm))
             TitaniumCard(modifier = Modifier.fillMaxWidth()) {
-                OutlinedTextField(
+                VegaTextField(
                     value = name,
                     onValueChange = { name = it },
-                    label = { Text(stringResource(DsR.string.sub_name_hint)) },
+                    label = stringResource(DsR.string.sub_name_hint),
                     singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
                 )
                 Spacer(Modifier.height(6.dp))
                 LtrIsolated {
-                    OutlinedTextField(
+                    VegaTextField(
                         value = url,
                         onValueChange = { url = it },
-                        label = { Text(stringResource(DsR.string.sub_url_hint)) },
+                        label = stringResource(DsR.string.sub_url_hint),
                         singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
+                        monospace = true,
                     )
                 }
                 Spacer(Modifier.height(6.dp))
@@ -184,7 +183,7 @@ fun SubscriptionsScreen(viewModel: SubscriptionsViewModel = hiltViewModel()) {
                         style = MaterialTheme.typography.bodyMedium,
                         modifier = Modifier.weight(1f),
                     )
-                    Switch(checked = wifiOnly, onCheckedChange = { wifiOnly = it })
+                    VegaSwitch(checked = wifiOnly, onCheckedChange = { wifiOnly = it })
                 }
                 Spacer(Modifier.height(10.dp))
                 VegaPrimaryButton(
@@ -222,17 +221,21 @@ fun SubscriptionsScreen(viewModel: SubscriptionsViewModel = hiltViewModel()) {
                             Text(sub.maskedUrl, style = MaterialTheme.typography.labelSmall, color = ext.textMuted)
                         }
                     }
-                    IconButton(onClick = { viewModel.refresh(sub.id) }) {
-                        Icon(VegaIcons.Refresh, contentDescription = stringResource(DsR.string.action_refresh), tint = VegaColors.EmeraldGlow)
-                    }
-                    IconButton(
+                    VegaIconButton(
+                        icon = VegaIcons.Refresh,
+                        contentDescription = stringResource(DsR.string.action_refresh),
+                        tint = VegaColors.EmeraldGlow,
+                        onClick = { viewModel.refresh(sub.id) },
+                    )
+                    VegaIconButton(
+                        icon = VegaIcons.Trash,
+                        contentDescription = stringResource(DsR.string.action_delete),
+                        tint = ext.textMuted,
                         onClick = {
                             pendingDelete = sub
                             deleteDialogState.visible = true
                         },
-                    ) {
-                        Icon(VegaIcons.Trash, contentDescription = stringResource(DsR.string.action_delete), tint = ext.textMuted)
-                    }
+                    )
                 }
                 MonoMetricText(
                     stringResource(
@@ -253,11 +256,7 @@ fun SubscriptionsScreen(viewModel: SubscriptionsViewModel = hiltViewModel()) {
                     val used = (sub.uploadBytes ?: 0L) + (sub.downloadBytes ?: 0L)
                     val frac = (used.toFloat() / total.toFloat()).coerceIn(0f, 1f)
                     Spacer(Modifier.height(6.dp))
-                    LinearProgressIndicator(
-                        progress = { frac },
-                        modifier = Modifier.fillMaxWidth(),
-                        color = VegaColors.EmeraldPulse,
-                    )
+                    VegaProgressBar(progress = frac)
                     Spacer(Modifier.height(4.dp))
                     MonoMetricText(
                         stringResource(
@@ -272,5 +271,6 @@ fun SubscriptionsScreen(viewModel: SubscriptionsViewModel = hiltViewModel()) {
             }
         }
         item { Spacer(Modifier.height(24.dp)) }
+    }
     }
 }

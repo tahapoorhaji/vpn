@@ -185,6 +185,20 @@ enum class AuthRequirement {
 }
 
 @Serializable
+enum class EngineOverrideMode(val label: String) {
+    AUTO("Auto"),
+    SING_BOX("sing-box"),
+    XRAY("Xray-core"),
+}
+
+@Serializable
+enum class TunStackMode(val singBoxValue: String, val label: String) {
+    MIXED("mixed", "Mixed (TCP System + UDP gVisor)"),
+    SYSTEM("system", "System (Max Speed)"),
+    GVISOR("gvisor", "gVisor (Strict Isolation)"),
+}
+
+@Serializable
 enum class MtProtoSecretType {
     STANDARD,
     PADDED_DD,

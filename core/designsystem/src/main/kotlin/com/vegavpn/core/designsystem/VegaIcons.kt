@@ -189,4 +189,24 @@ object VegaIcons {
     val Archive: ImageVector by lazy {
         strokeIcon("VegaArchive", "M21 8v13H3V8", "M1 3h22v5H1z", "M10 12h4")
     }
+    val GripVertical: ImageVector by lazy {
+        strokeIcon(
+            "VegaGripVertical",
+            "M9 6h.01", "M15 6h.01",
+            "M9 12h.01", "M15 12h.01",
+            "M9 18h.01", "M15 18h.01",
+        )
+    }
+    val Check: ImageVector by lazy {
+        strokeIcon("VegaCheck", "M20 6L9 17l-5-5")
+    }
+    val Close: ImageVector by lazy {
+        strokeIcon("VegaClose", "M18 6L6 18", "M6 6l12 12")
+    }
+    val Layers: ImageVector by lazy {
+        strokeIcon("VegaLayers", "M12 2L2 7l10 5 10-5-10-5z", "M2 17l10 5 10-5", "M2 12l10 5 10-5")
+    }
+    val Filter: ImageVector by lazy {
+        strokeIcon("VegaFilter", "M22 3H2l8 9.46V19l4 2v-8.54L22 3z")
+    }
 }

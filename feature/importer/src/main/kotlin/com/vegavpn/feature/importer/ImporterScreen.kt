@@ -26,9 +26,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -42,7 +40,6 @@ import androidx.compose.ui.draganddrop.DragAndDropEvent
 import androidx.compose.ui.draganddrop.DragAndDropTarget
 import androidx.compose.ui.draganddrop.mimeTypes
 import androidx.compose.ui.draganddrop.toAndroidDragEvent
-import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -53,6 +50,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
+import com.dokar.sonner.ToastType
 import com.google.zxing.BinaryBitmap
 import com.google.zxing.MultiFormatReader
 import com.google.zxing.PlanarYUVLuminanceSource
@@ -60,14 +58,22 @@ import com.google.zxing.RGBLuminanceSource
 import com.google.zxing.common.HybridBinarizer
 import com.vegavpn.core.designsystem.EngineBadge
 import com.vegavpn.core.designsystem.LocalVegaColors
+import com.vegavpn.core.designsystem.LocalVegaToaster
+import com.vegavpn.core.designsystem.LtrIsolated
 import com.vegavpn.core.designsystem.R as DsR
 import com.vegavpn.core.designsystem.TitaniumCard
 import com.vegavpn.core.designsystem.VegaColors
 import com.vegavpn.core.designsystem.VegaIcons
 import com.vegavpn.core.designsystem.VegaPrimaryButton
+import com.vegavpn.core.designsystem.VegaScreenScaffold
 import com.vegavpn.core.designsystem.VegaSecondaryButton
+import com.vegavpn.core.designsystem.VegaSectionHeader
+import com.vegavpn.core.designsystem.VegaSpinner
 import com.vegavpn.core.designsystem.VegaStateBanner
+import com.vegavpn.core.designsystem.VegaTextField
 import com.vegavpn.core.designsystem.VegaTokens
+import com.vegavpn.core.designsystem.readTextFromClipboard
+import com.vegavpn.core.designsystem.showVegaToast
 import com.vegavpn.core.model.ImportItemResult
 import com.vegavpn.core.model.ImportReport
 import com.vegavpn.core.parser.ImportAndSubscriptionManager
@@ -199,9 +205,10 @@ class ImporterViewModel @Inject constructor(
 @Composable
 fun ImporterScreen(viewModel: ImporterViewModel = hiltViewModel()) {
     val context = LocalContext.current
-    val clipboard = LocalClipboardManager.current
+    val toaster = LocalVegaToaster.current
     val isBusy by viewModel.isBusy.collectAsStateWithLifecycle()
     val report by viewModel.report.collectAsStateWithLifecycle()
+    val clipboardEmptyMsg = stringResource(DsR.string.toast_clipboard_empty)
 
     var rawInput by remember { mutableStateOf("") }
     var subName by remember { mutableStateOf("") }
@@ -236,6 +243,7 @@ fun ImporterScreen(viewModel: ImporterViewModel = hiltViewModel()) {
         }
     }
 
+    VegaScreenScaffold {
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -249,7 +257,7 @@ fun ImporterScreen(viewModel: ImporterViewModel = hiltViewModel()) {
             .padding(horizontal = VegaTokens.SpaceLg, vertical = VegaTokens.SpaceMd),
         verticalArrangement = Arrangement.spacedBy(VegaTokens.SpaceMd),
     ) {
-        Text(stringResource(DsR.string.import_title), style = MaterialTheme.typography.headlineMedium)
+        VegaSectionHeader(title = stringResource(DsR.string.import_title), icon = VegaIcons.Upload)
         Text(
             stringResource(DsR.string.import_subtitle),
             style = MaterialTheme.typography.bodyMedium,
@@ -261,10 +269,12 @@ fun ImporterScreen(viewModel: ImporterViewModel = hiltViewModel()) {
                 text = stringResource(DsR.string.import_paste),
                 icon = VegaIcons.Clipboard,
                 onClick = {
-                    val clip = clipboard.getText()?.text.orEmpty()
+                    val clip = readTextFromClipboard(context)
                     if (clip.isNotBlank()) {
                         rawInput = clip
                         viewModel.importText(clip, "clipboard")
+                    } else {
+                        toaster?.showVegaToast(clipboardEmptyMsg, ToastType.Warning)
                     }
                 },
                 modifier = Modifier.weight(1f),
@@ -317,14 +327,17 @@ fun ImporterScreen(viewModel: ImporterViewModel = hiltViewModel()) {
             Spacer(Modifier.height(4.dp))
             Text(stringResource(DsR.string.import_drop_hint), style = MaterialTheme.typography.labelSmall, color = LocalVegaColors.current.textMuted)
             Spacer(Modifier.height(8.dp))
-            OutlinedTextField(
-                value = rawInput,
-                onValueChange = { rawInput = it },
-                placeholder = { Text(stringResource(DsR.string.import_raw_hint)) },
-                minLines = 4,
-                maxLines = 8,
-                modifier = Modifier.fillMaxWidth(),
-            )
+            LtrIsolated {
+                VegaTextField(
+                    value = rawInput,
+                    onValueChange = { rawInput = it },
+                    placeholder = stringResource(DsR.string.import_raw_hint),
+                    singleLine = false,
+                    minLines = 4,
+                    maxLines = 8,
+                    monospace = true,
+                )
+            }
             Spacer(Modifier.height(10.dp))
             VegaPrimaryButton(
                 text = stringResource(DsR.string.import_submit),
@@ -338,9 +351,11 @@ fun ImporterScreen(viewModel: ImporterViewModel = hiltViewModel()) {
         TitaniumCard(modifier = Modifier.fillMaxWidth()) {
             Text(stringResource(DsR.string.import_sub_title), style = MaterialTheme.typography.titleMedium)
             Spacer(Modifier.height(8.dp))
-            OutlinedTextField(value = subName, onValueChange = { subName = it }, label = { Text(stringResource(DsR.string.import_sub_label)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            VegaTextField(value = subName, onValueChange = { subName = it }, label = stringResource(DsR.string.import_sub_label), singleLine = true)
             Spacer(Modifier.height(6.dp))
-            OutlinedTextField(value = subUrl, onValueChange = { subUrl = it }, label = { Text(stringResource(DsR.string.import_sub_url)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            LtrIsolated {
+                VegaTextField(value = subUrl, onValueChange = { subUrl = it }, label = stringResource(DsR.string.import_sub_url), singleLine = true, monospace = true)
+            }
             Spacer(Modifier.height(10.dp))
             VegaSecondaryButton(
                 text = stringResource(DsR.string.import_sub_submit),
@@ -354,7 +369,7 @@ fun ImporterScreen(viewModel: ImporterViewModel = hiltViewModel()) {
 
         if (isBusy) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                CircularProgressIndicator(color = VegaColors.EmeraldPulse)
+                VegaSpinner()
                 Text(stringResource(DsR.string.import_busy))
             }
         }
@@ -391,6 +406,7 @@ fun ImporterScreen(viewModel: ImporterViewModel = hiltViewModel()) {
             }
         }
         Spacer(Modifier.height(24.dp))
+    }
     }
 }
 

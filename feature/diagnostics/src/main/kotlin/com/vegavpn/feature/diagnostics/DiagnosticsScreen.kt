@@ -10,20 +10,20 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
+import com.dokar.sonner.ToastType
 import com.vegavpn.core.designsystem.LocalVegaColors
+import com.vegavpn.core.designsystem.LocalVegaToaster
 import com.vegavpn.core.designsystem.LtrIsolated
 import com.vegavpn.core.designsystem.MonoMetricText
 import com.vegavpn.core.designsystem.R as DsR
@@ -32,9 +32,14 @@ import com.vegavpn.core.designsystem.VegaColors
 import com.vegavpn.core.designsystem.VegaEmptyState
 import com.vegavpn.core.designsystem.VegaIcons
 import com.vegavpn.core.designsystem.VegaPrimaryButton
+import com.vegavpn.core.designsystem.VegaScreenScaffold
 import com.vegavpn.core.designsystem.VegaSecondaryButton
+import com.vegavpn.core.designsystem.VegaSectionHeader
 import com.vegavpn.core.designsystem.VegaStateBanner
+import com.vegavpn.core.designsystem.VegaTextButton
 import com.vegavpn.core.designsystem.VegaTokens
+import com.vegavpn.core.designsystem.copyTextToClipboard
+import com.vegavpn.core.designsystem.showVegaToast
 import com.vegavpn.core.diagnostics.DiagnosticLogEntry
 import com.vegavpn.core.diagnostics.LogLevel
 import com.vegavpn.core.diagnostics.OfflineCrashRecorder
@@ -102,9 +107,12 @@ fun DiagnosticsScreen(viewModel: DiagnosticsViewModel = hiltViewModel()) {
     val crashes by viewModel.crashes.collectAsStateWithLifecycle()
     val leak by viewModel.leakReport.collectAsStateWithLifecycle()
     val testing by viewModel.testing.collectAsStateWithLifecycle()
-    val clipboard = LocalClipboardManager.current
+    val context = LocalContext.current
+    val toaster = LocalVegaToaster.current
+    val copiedMsg = stringResource(DsR.string.toast_copied)
     val ext = LocalVegaColors.current
 
+    VegaScreenScaffold {
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
@@ -113,7 +121,7 @@ fun DiagnosticsScreen(viewModel: DiagnosticsViewModel = hiltViewModel()) {
     ) {
         item {
             Spacer(Modifier.height(10.dp))
-            Text(stringResource(DsR.string.diag_title), style = MaterialTheme.typography.headlineMedium)
+            VegaSectionHeader(title = stringResource(DsR.string.diag_title), icon = VegaIcons.Bug)
             Spacer(Modifier.height(8.dp))
             TitaniumCard(modifier = Modifier.fillMaxWidth()) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -126,7 +134,10 @@ fun DiagnosticsScreen(viewModel: DiagnosticsViewModel = hiltViewModel()) {
                     )
                     VegaSecondaryButton(
                         text = stringResource(DsR.string.diag_copy_bundle),
-                        onClick = { clipboard.setText(AnnotatedString(viewModel.exportRedacted())) },
+                        onClick = {
+                            copyTextToClipboard(context, "vega-diagnostics", viewModel.exportRedacted())
+                            toaster?.showVegaToast(copiedMsg, ToastType.Success)
+                        },
                         icon = VegaIcons.Copy,
                     )
                 }
@@ -155,7 +166,7 @@ fun DiagnosticsScreen(viewModel: DiagnosticsViewModel = hiltViewModel()) {
                 TitaniumCard(modifier = Modifier.fillMaxWidth(), accentBorder = VegaColors.CrimsonAlert.copy(alpha = 0.5f)) {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Text(stringResource(DsR.string.diag_crashes_title, crashes.size), style = MaterialTheme.typography.titleMedium, color = VegaColors.CrimsonAlert)
-                        OutlinedButton(onClick = viewModel::clearCrashes) { Text(stringResource(DsR.string.action_clear)) }
+                        VegaTextButton(text = stringResource(DsR.string.action_clear), color = VegaColors.CrimsonAlert, onClick = viewModel::clearCrashes)
                     }
                     crashes.take(5).forEach { c ->
                         MonoMetricText("${c.exceptionType}: ${c.redactedMessage}", color = VegaColors.AmberCaution, fontSizeSp = 10.5f)
@@ -166,7 +177,7 @@ fun DiagnosticsScreen(viewModel: DiagnosticsViewModel = hiltViewModel()) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text(stringResource(DsR.string.diag_logs_title, logs.size), style = MaterialTheme.typography.titleMedium)
                 if (logs.isNotEmpty()) {
-                    OutlinedButton(onClick = viewModel::clearLogs) { Text(stringResource(DsR.string.action_clear)) }
+                    VegaTextButton(text = stringResource(DsR.string.action_clear), color = VegaColors.CrimsonAlert, onClick = viewModel::clearLogs)
                 }
             }
         }
@@ -195,5 +206,6 @@ fun DiagnosticsScreen(viewModel: DiagnosticsViewModel = hiltViewModel()) {
             }
         }
         item { Spacer(Modifier.height(24.dp)) }
+    }
     }
 }

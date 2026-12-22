@@ -236,7 +236,28 @@
 
     <!-- About & Licenses -->
     <string name="about_title">درباره برنامه و مجوزهای متن‌باز</string>
-    <string name="about_subtitle">VEGA VPN v1.0.0 · صفر تبلیغات · صفر ردیابی · ذخیره‌سازی محلی رمزنگاری‌شده</string>
+    <string name="about_subtitle">VEGA VPN v2.0.0 · صفر تبلیغات · صفر ردیابی · ذخیره‌سازی محلی رمزنگاری‌شده</string>
+
+    <!-- Version 2 Controls, Core Picker & Engine Tuning -->
+    <string name="toast_copied">در کلیپ‌بورد کپی شد</string>
+    <string name="toast_clipboard_empty">کلیپ‌بورد خالی است</string>
+    <string name="details_engine_override">انتخاب دستی موتور ترجیحی</string>
+    <string name="details_pick_fastest_core">انتخاب خودکار سریع‌ترین هسته (sing-box یا Xray)</string>
+    <string name="details_picking_core">در حال مقایسه هسته‌ها…</string>
+    <string name="details_core_picked">هسته سریع‌تر انتخاب شد: %1$s</string>
+    <string name="details_core_failed">مقایسه هسته‌ها ناموفق بود — هسته فعلی حفظ شد</string>
+    <string name="smart_priority_order">اولویت پروفایل‌ها (برای جابه‌جایی بکشید)</string>
+    <string name="settings_engine_perf_title">بهینه‌سازی سرعت موتورها و ضد فیلتر</string>
+    <string name="settings_tun_stack_label">پشته TUN در sing-box</string>
+    <string name="settings_stack_mixed">ترکیبی (پیشنهادی)</string>
+    <string name="settings_stack_system">سیستمی (بیشترین سرعت)</string>
+    <string name="settings_stack_gvisor">gVisor (ایزوله دقیق)</string>
+    <string name="settings_fakeip_dns">DNS با FakeIP (شروع سریع‌تر اتصال)</string>
+    <string name="settings_prefer_ipv4_dns">اولویت تفکیک DNS روی IPv4</string>
+    <string name="settings_tls_fragment">تکه‌سازی TLS (ضد فیلتر آزمایشی)</string>
+    <string name="settings_tls_fragment_toast">تکه‌سازی TLS فعال شد — در صورت کندی اتصال غیرفعال کنید</string>
+    <string name="settings_ovpn_mssfix">MSSFix موبایل در OpenVPN (1360)</string>
+    <string name="settings_ovpn_legacy_comp">فشرده‌سازی نامتقارن قدیمی OpenVPN</string>
 
     <!-- Hub Menu -->
     <string name="hub_import_title">افزودن جامع کانفیگ</string>

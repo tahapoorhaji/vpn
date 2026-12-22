@@ -157,7 +157,7 @@ class SingBoxEngine : VpnEngine {
                 rawConfig = request.rawConfig,
                 protocol = request.profile.protocol,
                 settings = request.settings,
-                mtu = request.profile.mtu ?: 1400,
+                mtu = request.profile.mtu ?: 9000,
             )
         }.getOrElse {
             _statusFlow.value = EngineRuntimeStatus(id, EngineRuntimeStatus.Phase.ERROR, error = VegaError(ErrorCode.CONFIG_INVALID, it.message ?: "Translation error", engineId = id))

@@ -32,6 +32,9 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
@@ -44,7 +47,23 @@ import java.net.URI
 import java.net.URLDecoder
 
 object XrayConfigTranslator {
-    fun buildLocalSocksConfig(rawConfig: String, localSocksPort: Int): String {
+    private val json = Json { ignoreUnknownKeys = true; isLenient = true }
+
+    /**
+     * Strict Mux safety guard: never enable Mux over XTLS Vision, gRPC, H2, XHTTP/SplitHTTP, or QUIC.
+     */
+    fun isMuxSafe(network: String, flow: String?): Boolean {
+        if (!flow.isNullOrBlank() && flow.contains("vision", ignoreCase = true)) return false
+        return network.lowercase() !in setOf("xhttp", "splithttp", "grpc", "h2", "http", "quic")
+    }
+
+    fun buildLocalSocksConfig(
+        rawConfig: String,
+        localSocksPort: Int,
+        socksUsername: String? = null,
+        socksPassword: String? = null,
+        tlsFragmentEnabled: Boolean = false,
+    ): String {
         val trimmed = rawConfig.trim()
         if (trimmed.startsWith("{")) return trimmed
         if (!trimmed.startsWith("vless://", true)) {
@@ -58,7 +77,10 @@ object XrayConfigTranslator {
                 URLDecoder.decode(part.substring(idx + 1), "UTF-8")
         }.toMap()
         val security = q["security"]?.lowercase() ?: "none"
-        val network = q["type"]?.lowercase() ?: "xhttp"
+        val rawNetwork = q["type"]?.lowercase() ?: "xhttp"
+        val network = if (rawNetwork == "splithttp") "xhttp" else rawNetwork
+        val useAuth = !socksUsername.isNullOrBlank() && !socksPassword.isNullOrBlank()
+        val useFragment = tlsFragmentEnabled && security == "tls"
 
         val root = buildJsonObject {
             putJsonObject("log") { put("loglevel", "warning") }
@@ -71,7 +93,19 @@ object XrayConfigTranslator {
                         put("protocol", "socks")
                         putJsonObject("settings") {
                             put("udp", true)
-                            put("auth", "noauth")
+                            if (useAuth) {
+                                put("auth", "password")
+                                putJsonArray("accounts") {
+                                    add(
+                                        buildJsonObject {
+                                            put("user", socksUsername)
+                                            put("pass", socksPassword)
+                                        },
+                                    )
+                                }
+                            } else {
+                                put("auth", "noauth")
+                            }
                         }
                     },
                 )
@@ -91,7 +125,8 @@ object XrayConfigTranslator {
                                             add(
                                                 buildJsonObject {
                                                     put("id", uri.userInfo)
-                                                    put("encryption", q["encryption"] ?: "none")
+                                                    // Lossless encryption (preserves ML-KEM / non-none values)
+                                                    put("encryption", q["encryption"]?.takeIf { it.isNotBlank() } ?: "none")
                                                     q["flow"]?.takeIf { it.isNotBlank() }?.let { put("flow", it) }
                                                 },
                                             )
@@ -101,32 +136,102 @@ object XrayConfigTranslator {
                             }
                         }
                         putJsonObject("streamSettings") {
-                            put("network", if (network == "splithttp") "xhttp" else network)
+                            put("network", network)
                             put("security", security)
+                            putJsonObject("sockopt") {
+                                put("tcpNoDelay", true)
+                                put("tcpKeepAliveInterval", 30)
+                                put("tcpKeepAliveIdle", 60)
+                                if (useFragment) {
+                                    put("dialerProxy", "fragment-out")
+                                }
+                            }
                             if (security == "reality") {
                                 putJsonObject("realitySettings") {
                                     put("serverName", q["sni"] ?: uri.host)
-                                    put("fingerprint", q["fp"] ?: "chrome")
+                                    put("fingerprint", q["fp"]?.takeIf { it.isNotBlank() } ?: "chrome")
                                     put("publicKey", q["pbk"].orEmpty())
                                     put("shortId", q["sid"].orEmpty())
-                                    q["spx"]?.let { put("spiderX", it) }
+                                    q["spx"]?.takeIf { it.isNotBlank() }?.let { put("spiderX", it) }
                                 }
                             } else if (security == "tls") {
                                 putJsonObject("tlsSettings") {
                                     put("serverName", q["sni"] ?: uri.host)
-                                    put("fingerprint", q["fp"] ?: "chrome")
+                                    put("fingerprint", q["fp"]?.takeIf { it.isNotBlank() } ?: "chrome")
+                                    if (q["insecure"] == "1" || q["allowinsecure"] == "1") {
+                                        put("allowInsecure", true)
+                                    }
+                                    q["alpn"]?.takeIf { it.isNotBlank() }?.let { alpn ->
+                                        putJsonArray("alpn") {
+                                            alpn.split(',').map { it.trim() }.filter { it.isNotEmpty() }.forEach {
+                                                add(JsonPrimitive(it))
+                                            }
+                                        }
+                                    }
                                 }
                             }
-                            if (network == "xhttp" || network == "splithttp") {
-                                putJsonObject("xhttpSettings") {
-                                    put("path", q["path"] ?: "/")
-                                    q["host"]?.takeIf { it.isNotBlank() }?.let { put("host", it) }
-                                    q["mode"]?.takeIf { it.isNotBlank() }?.let { put("mode", it) }
+                            when (network) {
+                                "xhttp" -> {
+                                    putJsonObject("xhttpSettings") {
+                                        put("path", q["path"] ?: "/")
+                                        q["host"]?.takeIf { it.isNotBlank() }?.let { put("host", it) }
+                                        q["mode"]?.takeIf { it.isNotBlank() }?.let { put("mode", it) }
+                                        // Lossless XHTTP `extra` JSON (xmux, scMaxEachPostBytes, scMinPostsIntervalMs,
+                                        // xPaddingBytes, noGRPCHeader, noSSEHeader, downloadSettings, etc.)
+                                        q["extra"]?.takeIf { it.isNotBlank() }?.let { rawExtra ->
+                                            val extraObj = runCatching { json.parseToJsonElement(rawExtra) as? JsonObject }.getOrNull()
+                                            if (extraObj != null) {
+                                                put("extra", extraObj)
+                                            }
+                                        }
+                                    }
+                                }
+                                "kcp" -> {
+                                    putJsonObject("kcpSettings") {
+                                        q["seed"]?.takeIf { it.isNotBlank() }?.let { put("seed", it) }
+                                        putJsonObject("header") {
+                                            put("type", q["headertype"]?.takeIf { it.isNotBlank() } ?: "none")
+                                        }
+                                    }
+                                }
+                                "ws", "websocket" -> {
+                                    putJsonObject("wsSettings") {
+                                        put("path", q["path"] ?: "/")
+                                        q["host"]?.takeIf { it.isNotBlank() }?.let { h ->
+                                            putJsonObject("headers") { put("Host", h) }
+                                        }
+                                    }
+                                }
+                                "grpc" -> {
+                                    putJsonObject("grpcSettings") {
+                                        put("serviceName", q["servicename"] ?: q["path"].orEmpty())
+                                        if (q["mode"] == "multi") put("multiMode", true)
+                                    }
                                 }
                             }
                         }
                     },
                 )
+                if (useFragment) {
+                    add(
+                        buildJsonObject {
+                            put("tag", "fragment-out")
+                            put("protocol", "freedom")
+                            putJsonObject("settings") {
+                                putJsonObject("fragment") {
+                                    put("packets", "tlshello")
+                                    put("length", "100-200")
+                                    put("interval", "10-20")
+                                }
+                            }
+                            putJsonObject("streamSettings") {
+                                putJsonObject("sockopt") {
+                                    put("tcpNoDelay", true)
+                                }
+                            }
+                        },
+                    )
+                }
                 add(buildJsonObject { put("tag", "direct"); put("protocol", "freedom") })
                 add(buildJsonObject { put("tag", "block"); put("protocol", "blackhole") })
             }
@@ -239,8 +344,15 @@ class XrayEngine : VpnEngine {
         }
         val dir = workDir ?: return@withContext Result.failure(IllegalStateException("Engine not initialized"))
         val localPort = ServerSocket(0).use { it.localPort }
+        val socksAuth = TunBridgeController.generateSessionCredentials()
         val jsonConfig = runCatching {
-            XrayConfigTranslator.buildLocalSocksConfig(request.rawConfig, localPort)
+            XrayConfigTranslator.buildLocalSocksConfig(
+                rawConfig = request.rawConfig,
+                localSocksPort = localPort,
+                socksUsername = socksAuth.username,
+                socksPassword = socksAuth.password,
+                tlsFragmentEnabled = request.settings.tlsFragmentEnabled,
+            )
         }.getOrElse {
             _statusFlow.value = EngineRuntimeStatus(id, EngineRuntimeStatus.Phase.ERROR, error = VegaError(ErrorCode.CONFIG_INVALID, it.message ?: "Xray config error", engineId = id))
             return@withContext Result.failure(it)
@@ -292,11 +404,14 @@ class XrayEngine : VpnEngine {
             configDir = File(dir, "tunbridge"),
             tunFd = tunPfd.detachFd(),
             config = TunBridgeController.BridgeConfig(
-                mtu = effectiveMtu,
+                mtu = 8500,
                 socksPort = localPort,
+                socksUsername = socksAuth.username,
+                socksPassword = socksAuth.password,
                 ipv6Address = if (request.settings.blockIpv6OnIpv4Only) null else "fd00:10:10::2",
                 mapDnsAddress = request.settings.primaryDns,
                 isLowRamDevice = request.isLowRamDevice,
+                enableUdpInTcp = false,
             ),
         ).getOrElse { err ->
             stopConnection()

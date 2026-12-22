@@ -19,7 +19,7 @@ object TunBridgeController {
     private val nativeLoaded = AtomicBoolean(false)
 
     data class BridgeConfig(
-        val mtu: Int = 1400,
+        val mtu: Int = 8500,
         val ipv4Address: String = "10.10.10.2",
         val ipv6Address: String? = "fd00:10:10::2",
         val socksAddress: String = "127.0.0.1",
@@ -30,6 +30,26 @@ object TunBridgeController {
         val isLowRamDevice: Boolean = false,
         val enableUdpInTcp: Boolean = false,
     )
+
+    data class SocksSessionCredentials(
+        val username: String,
+        val password: String,
+    )
+
+    /**
+     * Generates ephemeral per-session loopback SOCKS5 credentials so other local apps
+     * cannot piggyback on the active child-process proxy port.
+     */
+    fun generateSessionCredentials(): SocksSessionCredentials {
+        val rnd = java.security.SecureRandom()
+        val uBytes = ByteArray(9).also { rnd.nextBytes(it) }
+        val pBytes = ByteArray(18).also { rnd.nextBytes(it) }
+        val enc = java.util.Base64.getUrlEncoder().withoutPadding()
+        return SocksSessionCredentials(
+            username = "v_${enc.encodeToString(uBytes)}",
+            password = enc.encodeToString(pBytes),
+        )
+    }
 
     data class BridgeStats(
         val txPackets: Long,
@@ -50,18 +70,20 @@ object TunBridgeController {
     fun isRunning(): Boolean = running.get()
 
     fun buildYamlConfig(config: BridgeConfig): String {
-        val taskStackSize = if (config.isLowRamDevice) 65536 else 86016
-        val tcpBufferSize = if (config.isLowRamDevice) 32768 else 65536
-        val maxSessions = if (config.isLowRamDevice) 256 else 1024
-        val connectTimeoutMs = 5000
-        val tcpRwTimeoutMs = 60000
+        val taskStackSize = if (config.isLowRamDevice) 28672 else 86016
+        val tcpBufferSize = if (config.isLowRamDevice) 8192 else 65536
+        val maxSessions = if (config.isLowRamDevice) 1200 else 4096
+        val connectTimeoutMs = 10000
+        val tcpRwTimeoutMs = 300000
         val udpRwTimeoutMs = 30000
+        val udpNewTimeoutMs = 10000
+        val udpCopyBufferNums = 10
         val udpMode = if (config.enableUdpInTcp) "tcp" else "udp"
 
         return buildString {
             appendLine("tunnel:")
             appendLine("  name: tun0")
-            appendLine("  mtu: ${config.mtu.coerceIn(1280, 1500)}")
+            appendLine("  mtu: ${config.mtu.coerceIn(1280, 9000)}")
             appendLine("  multi-queue: false")
             appendLine("  ipv4: ${config.ipv4Address}")
             if (!config.ipv6Address.isNullOrBlank()) {
@@ -92,6 +114,8 @@ object TunBridgeController {
             appendLine("  connect-timeout: $connectTimeoutMs")
             appendLine("  tcp-read-write-timeout: $tcpRwTimeoutMs")
             appendLine("  udp-read-write-timeout: $udpRwTimeoutMs")
+            appendLine("  udp-new-timeout: $udpNewTimeoutMs")
+            appendLine("  udp-copy-buffer-nums: $udpCopyBufferNums")
             appendLine("  log-level: warn")
         }
     }

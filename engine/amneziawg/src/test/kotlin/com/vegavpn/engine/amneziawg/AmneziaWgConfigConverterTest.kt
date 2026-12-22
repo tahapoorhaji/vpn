@@ -1,62 +1,83 @@
 package com.vegavpn.engine.amneziawg
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.util.Base64
 
 class AmneziaWgConfigConverterTest {
-    private val keyA = Base64.getEncoder().encodeToString(ByteArray(32) { 1 })
-    private val keyB = Base64.getEncoder().encodeToString(ByteArray(32) { 2 })
+    private fun key32(seed: Byte): String =
+        Base64.getEncoder().encodeToString(ByteArray(32) { (seed + it).toByte() })
 
     @Test
-    fun convertsAwgParamsToUapi() {
+    fun preservesAllAwgV3Parameters() {
         val conf = """
             [Interface]
-            PrivateKey = $keyA
+            PrivateKey = ${key32(1)}
             Address = 10.8.0.2/32
-            MTU = 1280
+            MTU = 1360
             Jc = 4
             Jmin = 40
-            Jmax = 700
+            Jmax = 120
             S1 = 15
-            S2 = 22
-            H1 = 111
-            H2 = 222
-            H3 = 333
-            H4 = 444
+            S2 = 25
+            S3 = 35
+            S4 = 45
+            H1 = 100-200
+            H2 = 300-400
+            H3 = 500-600
+            H4 = 700-800
+            I1 = <b 0xc0ffee>
+            I5 = <r 8>
             DisableCookies = true
+            RandomTrailers = true
+            HeaderProtectionKey = ${key32(7)}
+
             [Peer]
-            PublicKey = $keyB
-            Endpoint = 5.6.7.8:51820
+            PublicKey = ${key32(2)}
+            Endpoint = 1.2.3.4:51820
             AllowedIPs = 0.0.0.0/0
+            PersistentKeepalive = 25
         """.trimIndent()
-        assertTrue(AmneziaWgConfigConverter.hasAwgParameters(conf))
         val parsed = AmneziaWgConfigConverter.parse(conf)
-        assertTrue(parsed.uapiSettings.contains("jc=4"))
-        assertTrue(parsed.uapiSettings.contains("jmax=700"))
+        assertEquals(1360, parsed.mtu)
+        assertTrue(parsed.uapiSettings.contains("s3=35"))
+        assertTrue(parsed.uapiSettings.contains("s4=45"))
+        assertTrue(parsed.uapiSettings.contains("i1=<b 0xc0ffee>"))
+        assertTrue(parsed.uapiSettings.contains("i5=<r 8>"))
         assertTrue(parsed.uapiSettings.contains("disable_cookies=1"))
-        assertEquals(1280, parsed.mtu)
+        assertTrue(parsed.uapiSettings.contains("random_trailers=1"))
+        assertTrue(parsed.uapiSettings.contains("headerprotectionkey="))
+        assertTrue(parsed.uapiSettings.contains("persistent_keepalive_interval=25"))
     }
 
     @Test(expected = IllegalArgumentException::class)
-    fun rejectsJmaxGreaterOrEqualMtu() {
+    fun rejectsJmaxNotLessThanMtu() {
         val conf = """
             [Interface]
-            PrivateKey = $keyA
+            PrivateKey = ${key32(1)}
             MTU = 1280
+            Jmin = 40
             Jmax = 1280
             [Peer]
-            PublicKey = $keyB
-            Endpoint = 5.6.7.8:51820
+            PublicKey = ${key32(2)}
+            Endpoint = 1.2.3.4:51820
+            AllowedIPs = 0.0.0.0/0
         """.trimIndent()
         AmneziaWgConfigConverter.parse(conf)
     }
 
     @Test
-    fun distinguishesFromStockWireGuard() {
-        val stock = "[Interface]\nPrivateKey=$keyA\n[Peer]\nPublicKey=$keyB\nEndpoint=1.1.1.1:51820"
-        assertFalse(AmneziaWgConfigConverter.hasAwgParameters(stock))
+    fun plainWireGuardDefaultsToMtu1420() {
+        val conf = """
+            [Interface]
+            PrivateKey = ${key32(1)}
+            [Peer]
+            PublicKey = ${key32(2)}
+            Endpoint = 1.2.3.4:51820
+            AllowedIPs = 0.0.0.0/0
+        """.trimIndent()
+        val parsed = AmneziaWgConfigConverter.parse(conf)
+        assertEquals(1420, parsed.mtu)
     }
 }

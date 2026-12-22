@@ -1,24 +1,15 @@
 package com.vegavpn.android.screens
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -28,13 +19,15 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import com.vegavpn.core.database.VegaRepositories
 import com.vegavpn.core.designsystem.EngineBadge
-import com.vegavpn.core.designsystem.LocalVegaColors
-import com.vegavpn.core.designsystem.MonoMetricText
 import com.vegavpn.core.designsystem.R as DsR
-import com.vegavpn.core.designsystem.TitaniumCard
 import com.vegavpn.core.designsystem.VegaColors
 import com.vegavpn.core.designsystem.VegaEmptyState
 import com.vegavpn.core.designsystem.VegaIcons
+import com.vegavpn.core.designsystem.VegaListItem
+import com.vegavpn.core.designsystem.VegaScreenScaffold
+import com.vegavpn.core.designsystem.VegaSectionHeader
+import com.vegavpn.core.designsystem.VegaTextButton
+import com.vegavpn.core.designsystem.VegaTokens
 import com.vegavpn.core.model.ConnectionHistoryEntry
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.collections.immutable.ImmutableList
@@ -67,45 +60,48 @@ class HistoryViewModel @Inject constructor(
 fun ConnectionHistoryScreen(viewModel: HistoryViewModel = hiltViewModel()) {
     val itemsList by viewModel.entries.collectAsStateWithLifecycle()
     val fmt = remember { SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US) }
-    val ext = LocalVegaColors.current
 
-    LazyColumn(
-        modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        item {
-            Spacer(Modifier.height(10.dp))
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text(stringResource(DsR.string.history_title), style = MaterialTheme.typography.headlineMedium)
-                if (itemsList.isNotEmpty()) {
-                    TextButton(onClick = viewModel::clearAll) {
-                        Icon(VegaIcons.Trash, null, modifier = Modifier.size(16.dp))
-                        Text(" ${stringResource(DsR.string.action_clear)}")
-                    }
-                }
-            }
-        }
-        if (itemsList.isEmpty()) {
+    VegaScreenScaffold {
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = VegaTokens.SpaceLg),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
             item {
-                VegaEmptyState(
+                Spacer(Modifier.height(10.dp))
+                VegaSectionHeader(
+                    title = stringResource(DsR.string.history_title),
                     icon = VegaIcons.History,
-                    title = stringResource(DsR.string.history_empty_title),
-                    description = stringResource(DsR.string.history_empty_desc),
+                    trailing = {
+                        if (itemsList.isNotEmpty()) {
+                            VegaTextButton(
+                                text = stringResource(DsR.string.action_clear),
+                                icon = VegaIcons.Trash,
+                                color = VegaColors.CrimsonAlert,
+                                onClick = viewModel::clearAll,
+                            )
+                        }
+                    },
                 )
             }
-        }
-        items(itemsList, key = { it.id }) { h ->
-            TitaniumCard(modifier = Modifier.fillMaxWidth()) {
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(h.serverName, style = MaterialTheme.typography.bodyLarge)
-                        MonoMetricText("${fmt.format(Date(h.startedAtEpochMs))} · ${h.disconnectReason}", color = ext.textMuted, fontSizeSp = 11f)
-                        MonoMetricText("↓ ${h.rxBytes / 1024} KB · ↑ ${h.txBytes / 1024} KB", color = VegaColors.EmeraldGlow, fontSizeSp = 11f)
-                    }
-                    EngineBadge(h.engineId)
+            if (itemsList.isEmpty()) {
+                item {
+                    VegaEmptyState(
+                        icon = VegaIcons.History,
+                        title = stringResource(DsR.string.history_empty_title),
+                        description = stringResource(DsR.string.history_empty_desc),
+                    )
                 }
             }
+            items(itemsList, key = { it.id }) { h ->
+                VegaListItem(
+                    title = h.serverName,
+                    ltrMeta = "${fmt.format(Date(h.startedAtEpochMs))} · ${h.disconnectReason} · ↓ ${h.rxBytes / 1024} KB · ↑ ${h.txBytes / 1024} KB",
+                    trailing = { EngineBadge(h.engineId) },
+                )
+            }
+            item { Spacer(Modifier.height(24.dp)) }
         }
-        item { Spacer(Modifier.height(24.dp)) }
     }
 }

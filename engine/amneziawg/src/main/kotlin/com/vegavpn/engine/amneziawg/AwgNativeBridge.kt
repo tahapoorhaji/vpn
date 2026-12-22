@@ -93,7 +93,9 @@ object AmneziaWgConfigConverter {
         val privKey = iface["privatekey"] ?: throw IllegalArgumentException("Missing [Interface] PrivateKey")
         require(peers.isNotEmpty()) { "Missing [Peer] section" }
 
-        val mtu = iface["mtu"]?.toIntOrNull()?.coerceIn(1280, 1500) ?: 1280
+        val isAwg = hasAwgParameters(rawConf)
+        val defaultMtu = if (isAwg) 1280 else 1420
+        val mtu = iface["mtu"]?.toIntOrNull()?.coerceIn(1280, 1500) ?: defaultMtu
         val warnings = mutableListOf<String>()
         val jmin = iface["jmin"]?.toIntOrNull()
         val jmax = iface["jmax"]?.toIntOrNull()

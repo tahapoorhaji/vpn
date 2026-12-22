@@ -31,6 +31,8 @@ import com.vegavpn.core.designsystem.R as DsR
 import com.vegavpn.core.designsystem.TitaniumCard
 import com.vegavpn.core.designsystem.VegaColors
 import com.vegavpn.core.designsystem.VegaIcons
+import com.vegavpn.core.designsystem.VegaScreenScaffold
+import com.vegavpn.core.designsystem.VegaSectionHeader
 import com.vegavpn.core.designsystem.VegaStateBanner
 import com.vegavpn.core.designsystem.VegaTokens
 import com.vegavpn.core.model.EngineId
@@ -76,6 +78,7 @@ fun EnginesScreen(viewModel: EnginesViewModel = hiltViewModel()) {
     val ext = LocalVegaColors.current
     val cards = remember(viewModel) { viewModel.engineCards }
 
+    VegaScreenScaffold {
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
@@ -84,11 +87,7 @@ fun EnginesScreen(viewModel: EnginesViewModel = hiltViewModel()) {
     ) {
         item {
             Spacer(Modifier.height(10.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(VegaIcons.Cpu, null, tint = VegaColors.EmeraldPulse, modifier = Modifier.size(26.dp))
-                Spacer(Modifier.width(8.dp))
-                Text(stringResource(DsR.string.engines_title), style = MaterialTheme.typography.headlineMedium)
-            }
+            VegaSectionHeader(title = stringResource(DsR.string.engines_title), icon = VegaIcons.Cpu)
             Spacer(Modifier.height(4.dp))
             Text(
                 stringResource(DsR.string.engines_subtitle),
@@ -133,5 +132,6 @@ fun EnginesScreen(viewModel: EnginesViewModel = hiltViewModel()) {
             }
         }
         item { Spacer(Modifier.height(24.dp)) }
+    }
     }
 }

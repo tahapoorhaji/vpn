@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.vegavpn.core.crypto.TinkKeystoreCipher
 import dagger.Module
@@ -14,6 +15,17 @@ import dagger.hilt.components.SingletonComponent
 import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
 import javax.inject.Singleton
 
+/**
+ * Lossless Room schema migration v2 -> v3 adding per-server engine override
+ * (`preferredEngineOverride`) and favorite drag-reorder index (`favoriteOrder`).
+ */
+val MIGRATION_2_3: Migration = object : Migration(2, 3) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE servers ADD COLUMN preferredEngineOverride TEXT NOT NULL DEFAULT 'AUTO'")
+        db.execSQL("ALTER TABLE servers ADD COLUMN favoriteOrder INTEGER NOT NULL DEFAULT 0")
+    }
+}
+
 @Database(
     entities = [
         ServerEntity::class,
@@ -22,7 +34,7 @@ import javax.inject.Singleton
         CredentialEntity::class,
         ConnectionHistoryEntity::class,
     ],
-    version = 2,
+    version = 3,
     exportSchema = true,
 )
 abstract class VegaDatabase : RoomDatabase() {
@@ -46,6 +58,7 @@ object DatabaseModule {
         val factory = SupportOpenHelperFactory(passphrase)
         return Room.databaseBuilder(context, VegaDatabase::class.java, "vega_vault.db")
             .openHelperFactory(factory)
+            .addMigrations(MIGRATION_2_3)
             .setJournalMode(RoomDatabase.JournalMode.WRITE_AHEAD_LOGGING)
             .fallbackToDestructiveMigrationOnDowngrade(true)
             .addCallback(

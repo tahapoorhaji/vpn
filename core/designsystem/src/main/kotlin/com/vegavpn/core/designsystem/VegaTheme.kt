@@ -1,6 +1,10 @@
 package com.vegavpn.core.designsystem
 
 import android.provider.Settings
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.SpringSpec
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
@@ -56,6 +60,27 @@ object VegaColors {
     val LightTextSecondary = Color(0xFF334155)
     val LightTextMuted = Color(0xFF64748B)
     val LightEmerald = Color(0xFF047857)
+}
+
+/**
+ * Semantic aliases + motion physics specs shared across all 15 screens.
+ */
+object VegaMotion {
+    val snappy: SpringSpec<Float> = spring(
+        dampingRatio = Spring.DampingRatioNoBouncy,
+        stiffness = Spring.StiffnessHigh,
+    )
+    val smooth: SpringSpec<Float> = spring(
+        dampingRatio = 0.85f,
+        stiffness = Spring.StiffnessMediumLow,
+    )
+    val gentle: SpringSpec<Float> = spring(
+        dampingRatio = Spring.DampingRatioLowBouncy,
+        stiffness = Spring.StiffnessLow,
+    )
+
+    fun <T> durationSpec(reducedMotion: Boolean, millis: Int = 240) =
+        tween<T>(durationMillis = if (reducedMotion) 0 else millis)
 }
 
 @Immutable

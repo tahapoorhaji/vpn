@@ -89,6 +89,36 @@ object OpenVpnConfigAuditor {
             requiresCredentials = needsCreds,
         )
     }
+
+    /**
+     * Applies non-destructive runtime optimizations without altering the stored lossless .ovpn:
+     * - Defaults to `allow-compression no` (optional `asym` when legacy toggle enabled).
+     * - Prefers AEAD ciphers when `data-ciphers` is absent.
+     * - Optional `mssfix 1360` for mobile carrier networks (OFF by default).
+     */
+    fun applyRuntimeOptions(
+        rawOvpn: String,
+        mobileMssfix: Boolean = false,
+        legacyCompression: Boolean = false,
+    ): String {
+        val lines = rawOvpn.lineSequence().map { it.trim() }.toList()
+        val extras = mutableListOf<String>()
+        if (lines.none { it.startsWith("allow-compression", true) }) {
+            extras.add(if (legacyCompression) "allow-compression asym" else "allow-compression no")
+        }
+        if (lines.none { it.startsWith("data-ciphers ", true) }) {
+            extras.add("data-ciphers AES-256-GCM:AES-128-GCM:CHACHA20-POLY1305")
+        }
+        if (mobileMssfix && lines.none { it.startsWith("mssfix", true) }) {
+            extras.add("mssfix 1360")
+        }
+        if (extras.isEmpty()) return rawOvpn
+        return buildString {
+            append(rawOvpn.trimEnd())
+            append('\n')
+            extras.forEach { appendLine(it) }
+        }
+    }
 }
 
 class OpenVpn3Engine : VpnEngine {
@@ -224,8 +254,13 @@ class OpenVpn3Engine : VpnEngine {
             }
         }
 
+        val runtimeConfig = OpenVpnConfigAuditor.applyRuntimeOptions(
+            rawOvpn = request.rawConfig,
+            mobileMssfix = request.settings.ovpnMobileMssfix,
+            legacyCompression = request.settings.ovpnLegacyCompression,
+        )
         val rc = OpenVpn3NativeBridge.nativeStart(
-            configContent = request.rawConfig,
+            configContent = runtimeConfig,
             username = request.credentials?.username,
             password = request.credentials?.password,
             callback = callback,

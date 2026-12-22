@@ -9,10 +9,10 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface ServerDao {
-    @Query("SELECT * FROM servers ORDER BY isFavorite DESC, CASE WHEN lastLatencyMs IS NULL THEN 1 ELSE 0 END, lastLatencyMs ASC, name ASC")
+    @Query("SELECT * FROM servers ORDER BY isFavorite DESC, favoriteOrder ASC, CASE WHEN lastLatencyMs IS NULL THEN 1 ELSE 0 END, lastLatencyMs ASC, name ASC")
     fun observeAll(): Flow<List<ServerEntity>>
 
-    @Query("SELECT * FROM servers WHERE engineId != 'MTPROTO' ORDER BY isFavorite DESC, CASE WHEN lastLatencyMs IS NULL THEN 1 ELSE 0 END, lastLatencyMs ASC")
+    @Query("SELECT * FROM servers WHERE engineId != 'MTPROTO' ORDER BY isFavorite DESC, favoriteOrder ASC, CASE WHEN lastLatencyMs IS NULL THEN 1 ELSE 0 END, lastLatencyMs ASC")
     fun observeDeviceWideVpnServers(): Flow<List<ServerEntity>>
 
     @Query(
@@ -89,6 +89,12 @@ interface ServerDao {
 
     @Query("UPDATE servers SET customDns = :dns, mtu = :mtu, updatedAtEpochMs = :now WHERE id = :id")
     suspend fun updateServerOverrides(id: String, dns: String?, mtu: Int?, now: Long)
+
+    @Query("UPDATE servers SET preferredEngineOverride = :overrideMode, updatedAtEpochMs = :now WHERE id = :id")
+    suspend fun updatePreferredEngineOverride(id: String, overrideMode: String, now: Long)
+
+    @Query("UPDATE servers SET favoriteOrder = :order, updatedAtEpochMs = :now WHERE id = :id")
+    suspend fun updateFavoriteOrder(id: String, order: Int, now: Long)
 
     @Query("DELETE FROM servers WHERE id = :id")
     suspend fun deleteById(id: String)

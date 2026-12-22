@@ -1,22 +1,24 @@
 package com.vegavpn.engine.openvpn
 
-import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class OpenVpnConfigAuditorTest {
     @Test
-    fun flagsDeprecatedDirectivesAndAuthRequirement() {
-        val ovpn = "client\nremote s.example.org 1194\ncomp-lzo\ncipher BF-CBC\nauth-user-pass\n"
-        val res = OpenVpnConfigAuditor.audit(ovpn)
-        assertTrue(res.isValid)
-        assertTrue(res.requiresCredentials)
-        assertEquals(2, res.warnings.size)
+    fun defaultsToNoCompressionAndAeadCiphers() {
+        val base = "client\ndev tun\nremote vpn.example.com 1194\n"
+        val out = OpenVpnConfigAuditor.applyRuntimeOptions(base, mobileMssfix = false, legacyCompression = false)
+        assertTrue(out.contains("allow-compression no"))
+        assertTrue(out.contains("data-ciphers AES-256-GCM:AES-128-GCM:CHACHA20-POLY1305"))
+        assertFalse(out.contains("mssfix"))
     }
 
     @Test
-    fun rejectsMissingRemote() {
-        assertFalse(OpenVpnConfigAuditor.audit("client\ndev tun\n").isValid)
+    fun enablesOptionalMssfixAndAsymCompression() {
+        val base = "client\ndev tun\nremote vpn.example.com 1194\n"
+        val out = OpenVpnConfigAuditor.applyRuntimeOptions(base, mobileMssfix = true, legacyCompression = true)
+        assertTrue(out.contains("allow-compression asym"))
+        assertTrue(out.contains("mssfix 1360"))
     }
 }

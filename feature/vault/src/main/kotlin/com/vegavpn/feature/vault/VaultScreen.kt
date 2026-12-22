@@ -13,9 +13,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -38,11 +36,16 @@ import com.vegavpn.core.designsystem.MonoMetricText
 import com.vegavpn.core.designsystem.R as DsR
 import com.vegavpn.core.designsystem.TitaniumCard
 import com.vegavpn.core.designsystem.VegaColors
+import com.vegavpn.core.designsystem.VegaDangerButton
 import com.vegavpn.core.designsystem.VegaDialog
 import com.vegavpn.core.designsystem.VegaEmptyState
+import com.vegavpn.core.designsystem.VegaIconButton
 import com.vegavpn.core.designsystem.VegaIcons
 import com.vegavpn.core.designsystem.VegaPrimaryButton
+import com.vegavpn.core.designsystem.VegaScreenScaffold
 import com.vegavpn.core.designsystem.VegaSecondaryButton
+import com.vegavpn.core.designsystem.VegaSectionHeader
+import com.vegavpn.core.designsystem.VegaTextField
 import com.vegavpn.core.designsystem.VegaTokens
 import com.vegavpn.core.model.CredentialKind
 import com.vegavpn.core.model.CredentialProfileMeta
@@ -120,7 +123,7 @@ fun VaultScreen(viewModel: VaultViewModel = hiltViewModel()) {
                     },
                     modifier = Modifier.weight(1f),
                 )
-                VegaPrimaryButton(
+                VegaDangerButton(
                     text = stringResource(DsR.string.action_delete),
                     icon = VegaIcons.Trash,
                     onClick = {
@@ -134,6 +137,7 @@ fun VaultScreen(viewModel: VaultViewModel = hiltViewModel()) {
         }
     }
 
+    VegaScreenScaffold {
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
@@ -142,11 +146,7 @@ fun VaultScreen(viewModel: VaultViewModel = hiltViewModel()) {
     ) {
         item {
             Spacer(Modifier.height(10.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(VegaIcons.Key, null, tint = VegaColors.EmeraldPulse, modifier = Modifier.size(26.dp))
-                Spacer(Modifier.width(8.dp))
-                Text(stringResource(DsR.string.vault_title), style = MaterialTheme.typography.headlineMedium)
-            }
+            VegaSectionHeader(title = stringResource(DsR.string.vault_title), icon = VegaIcons.Key)
             Spacer(Modifier.height(4.dp))
             Text(
                 stringResource(DsR.string.vault_subtitle),
@@ -165,29 +165,26 @@ fun VaultScreen(viewModel: VaultViewModel = hiltViewModel()) {
                     )
                 }
                 Spacer(Modifier.height(VegaTokens.SpaceSm))
-                OutlinedTextField(
+                VegaTextField(
                     value = label,
                     onValueChange = { label = it },
-                    label = { Text(stringResource(DsR.string.vault_label_hint)) },
+                    label = stringResource(DsR.string.vault_label_hint),
                     singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
                 )
                 Spacer(Modifier.height(6.dp))
-                OutlinedTextField(
+                VegaTextField(
                     value = username,
                     onValueChange = { username = it },
-                    label = { Text(stringResource(DsR.string.vault_user_hint)) },
+                    label = stringResource(DsR.string.vault_user_hint),
                     singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
                 )
                 Spacer(Modifier.height(6.dp))
-                OutlinedTextField(
+                VegaTextField(
                     value = password,
                     onValueChange = { password = it },
-                    label = { Text(stringResource(DsR.string.vault_pass_hint)) },
+                    label = stringResource(DsR.string.vault_pass_hint),
                     visualTransformation = PasswordVisualTransformation(),
                     singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
                 )
                 Spacer(Modifier.height(10.dp))
                 VegaPrimaryButton(
@@ -233,17 +230,19 @@ fun VaultScreen(viewModel: VaultViewModel = hiltViewModel()) {
                             fontSizeSp = 11f,
                         )
                     }
-                    IconButton(
+                    VegaIconButton(
+                        icon = VegaIcons.Trash,
+                        contentDescription = stringResource(DsR.string.action_delete),
+                        tint = ext.textMuted,
                         onClick = {
                             pendingDelete = meta
                             deleteDialogState.visible = true
                         },
-                    ) {
-                        Icon(VegaIcons.Trash, contentDescription = stringResource(DsR.string.action_delete), tint = ext.textMuted)
-                    }
+                    )
                 }
             }
         }
         item { Spacer(Modifier.height(24.dp)) }
+    }
     }
 }

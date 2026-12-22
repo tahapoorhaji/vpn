@@ -52,6 +52,8 @@ data class NormalizedServerProfile(
     val hasInlineSecrets: Boolean = false,
     val encryptedRawPayloadId: String? = null,
     val verificationState: ServerVerificationState = ServerVerificationState.UNVERIFIED,
+    val preferredEngineOverride: EngineOverrideMode = EngineOverrideMode.AUTO,
+    val favoriteOrder: Int = 0,
 ) {
     val isDeviceWideVpn: Boolean get() = engineId.isDeviceWideVpn
     val isMissingCredentials: Boolean

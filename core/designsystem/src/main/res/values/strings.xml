@@ -236,7 +236,28 @@
 
     <!-- About & Licenses -->
     <string name="about_title">About &amp; Open Source Licenses</string>
-    <string name="about_subtitle">VEGA VPN v1.0.0 · Zero Ads · Zero Telemetry · Local-First Encrypted Storage</string>
+    <string name="about_subtitle">VEGA VPN v2.0.0 · Zero Ads · Zero Telemetry · Local-First Encrypted Storage</string>
+
+    <!-- Version 2 Controls, Core Picker & Engine Tuning -->
+    <string name="toast_copied">Copied to clipboard</string>
+    <string name="toast_clipboard_empty">Clipboard is empty</string>
+    <string name="details_engine_override">Preferred Core Override</string>
+    <string name="details_pick_fastest_core">Auto-Pick Fastest Core (sing-box vs Xray)</string>
+    <string name="details_picking_core">Benchmarking cores…</string>
+    <string name="details_core_picked">Selected faster core: %1$s</string>
+    <string name="details_core_failed">Core comparison failed — keeping current core</string>
+    <string name="smart_priority_order">Profile Priority Order (drag to reorder)</string>
+    <string name="settings_engine_perf_title">Engine Throughput &amp; Anti-DPI Tuning</string>
+    <string name="settings_tun_stack_label">sing-box TUN Stack</string>
+    <string name="settings_stack_mixed">Mixed (Recommended)</string>
+    <string name="settings_stack_system">System (Fastest)</string>
+    <string name="settings_stack_gvisor">gVisor (Strict)</string>
+    <string name="settings_fakeip_dns">FakeIP DNS (faster connection setup)</string>
+    <string name="settings_prefer_ipv4_dns">Prefer IPv4 DNS resolution</string>
+    <string name="settings_tls_fragment">TLS Fragmentation (experimental Anti-DPI)</string>
+    <string name="settings_tls_fragment_toast">TLS Fragmentation enabled — disable if handshake stalls</string>
+    <string name="settings_ovpn_mssfix">OpenVPN Mobile MSSFix (1360)</string>
+    <string name="settings_ovpn_legacy_comp">OpenVPN Legacy Asymmetric Compression</string>
 
     <!-- Hub Menu -->
     <string name="hub_import_title">Universal Import</string>

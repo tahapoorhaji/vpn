@@ -219,12 +219,13 @@ class ConnectionOrchestrator @Inject constructor(
             _connectionState.value = ConnectionState.Error(err)
             return Result.failure(IllegalStateException(err.message))
         }
-        val engine = engines[profile.engineId]
+        val effectiveEngineId = resolveEffectiveEngine(profile)
+        val engine = engines[effectiveEngineId]
         if (engine == null) {
             val err = VegaError(
                 ErrorCode.ENGINE_UNAVAILABLE,
-                "Engine '${profile.engineId.displayName}' is not registered.",
-                engineId = profile.engineId,
+                "Engine '${effectiveEngineId.displayName}' is not registered.",
+                engineId = effectiveEngineId,
             )
             _connectionState.value = ConnectionState.Error(err)
             return Result.failure(IllegalStateException(err.message))
@@ -255,14 +256,14 @@ class ConnectionOrchestrator @Inject constructor(
         val rawConfig = repos.getServerRawConfig(profile.id).orEmpty()
         val credentials = profile.credentialProfileId?.let { repos.resolveCredential(it) }
 
-        _connectionState.value = ConnectionState.Connecting(profile.id, profile.name, profile.engineId)
-        serviceRef?.updateForegroundNotification("VEGA VPN", "Connecting to ${profile.name} (${profile.engineId.shortLabel})…")
+        _connectionState.value = ConnectionState.Connecting(profile.id, profile.name, effectiveEngineId)
+        serviceRef?.updateForegroundNotification("VEGA VPN", "Connecting to ${profile.name} (${effectiveEngineId.shortLabel})…")
 
         // Lazy native engine initialization (zero heavy init in Application.onCreate)
         val initCtx = EngineInitContext(
             appContext = context,
-            workingDir = File(context.noBackupFilesDir, "engines/${profile.engineId.name.lowercase()}").apply { mkdirs() },
-            cacheDir = File(context.cacheDir, "engines/${profile.engineId.name.lowercase()}").apply { mkdirs() },
+            workingDir = File(context.noBackupFilesDir, "engines/${effectiveEngineId.name.lowercase()}").apply { mkdirs() },
+            cacheDir = File(context.cacheDir, "engines/${effectiveEngineId.name.lowercase()}").apply { mkdirs() },
             isLowRamDevice = isLowRamDevice,
             logger = { lvl, tag, msg ->
                 when (lvl.uppercase()) {
@@ -310,19 +311,19 @@ class ConnectionOrchestrator @Inject constructor(
 
         activeEngine = engine
         activeSessionStartMs = System.currentTimeMillis()
-        activeHistoryRowId = repos.startHistorySession(profile.id, profile.name, profile.engineId, profile.protocol)
+        activeHistoryRowId = repos.startHistorySession(profile.id, profile.name, effectiveEngineId, profile.protocol)
 
         // Real post-connect TUN verification (HTTPS 204 + DNS through active tunnel)
-        _connectionState.value = ConnectionState.VerifyingTraffic(profile.id, profile.name, profile.engineId)
+        _connectionState.value = ConnectionState.VerifyingTraffic(profile.id, profile.name, effectiveEngineId)
         val (verified, verifyRttMs) = connectivityVerifier.verifyActiveTunnel(timeoutMs = 7000L)
         if (!verified) {
             repos.setVerificationState(profile.id, com.vegavpn.core.model.ServerVerificationState.PROTOCOL_VALIDATED)
-            logBuffer.w(TAG, "Post-connect TUN verification failed for '${profile.name}' via ${profile.engineId.shortLabel}")
+            logBuffer.w(TAG, "Post-connect TUN verification failed for '${profile.name}' via ${effectiveEngineId.shortLabel}")
             disconnectInternal(reason = "verification_failed", keepBlackhole = false)
             val err = VegaError(
                 ErrorCode.TUN_VERIFICATION_FAILED,
-                "Tunnel opened via ${profile.engineId.shortLabel} but HTTPS 204 traffic verification failed.",
-                engineId = profile.engineId,
+                "Tunnel opened via ${effectiveEngineId.shortLabel} but HTTPS 204 traffic verification failed.",
+                engineId = effectiveEngineId,
             )
             _connectionState.value = ConnectionState.Error(err)
             return Result.failure(IllegalStateException(err.message))
@@ -335,7 +336,7 @@ class ConnectionOrchestrator @Inject constructor(
             serverName = profile.name,
             host = profile.host,
             port = profile.port,
-            engineId = profile.engineId,
+            engineId = effectiveEngineId,
             protocol = profile.protocol,
             security = profile.security,
             connectedAtEpochMs = activeSessionStartMs,
@@ -350,10 +351,55 @@ class ConnectionOrchestrator @Inject constructor(
         startTrafficCollector(engine, profile.name)
         serviceRef?.updateForegroundNotification(
             "Connected · ${profile.name}",
-            "${profile.engineId.shortLabel} · ${verifyRttMs ?: "?"} ms",
+            "${effectiveEngineId.shortLabel} · ${verifyRttMs ?: "?"} ms",
         )
-        logBuffer.i(TAG, "Connected & verified '${profile.name}' via ${profile.engineId.shortLabel} (${verifyRttMs}ms)")
+        logBuffer.i(TAG, "Connected & verified '${profile.name}' via ${effectiveEngineId.shortLabel} (${verifyRttMs}ms)")
         return Result.success(session)
+    }
+
+    /**
+     * Precision auto-core routing honoring per-server `preferredEngineOverride`
+     * when dual-compatible (sing-box vs Xray-core).
+     */
+    private fun resolveEffectiveEngine(profile: NormalizedServerProfile): EngineId {
+        if (profile.engineId == EngineId.SING_BOX || profile.engineId == EngineId.XRAY) {
+            return when (profile.preferredEngineOverride) {
+                com.vegavpn.core.model.EngineOverrideMode.SING_BOX -> EngineId.SING_BOX
+                com.vegavpn.core.model.EngineOverrideMode.XRAY ->
+                    if (profile.protocol == com.vegavpn.core.model.ProtocolType.VLESS) EngineId.XRAY else profile.engineId
+                com.vegavpn.core.model.EngineOverrideMode.AUTO -> profile.engineId
+            }
+        }
+        return profile.engineId
+    }
+
+    /**
+     * Sequential "Auto-Pick Fastest Core" benchmark comparing sing-box vs Xray-core
+     * on a dual-compatible server and persisting the faster core to Room.
+     */
+    suspend fun benchmarkBestCore(serverId: String): Result<com.vegavpn.core.model.EngineOverrideMode> = mutex.withLock {
+        val profile = repos.getServer(serverId)
+            ?: return@withLock Result.failure(IllegalArgumentException("Server not found"))
+        if (profile.protocol != com.vegavpn.core.model.ProtocolType.VLESS) {
+            return@withLock Result.failure(IllegalArgumentException("Core comparison is supported for dual-compatible VLESS profiles"))
+        }
+        val sbEngine = engines[EngineId.SING_BOX]
+        val xrayEngine = engines[EngineId.XRAY]
+        val sbProbe = sbEngine?.probeHealth(profile, null, 3500L)
+        val xrayProbe = xrayEngine?.probeHealth(profile, null, 3500L)
+        val sbRtt = sbProbe?.takeIf { it.reachable }?.latencyMs
+        val xrayRtt = xrayProbe?.takeIf { it.reachable }?.latencyMs
+        val winner = when {
+            sbRtt != null && xrayRtt != null ->
+                if (xrayRtt < sbRtt) com.vegavpn.core.model.EngineOverrideMode.XRAY
+                else com.vegavpn.core.model.EngineOverrideMode.SING_BOX
+            xrayRtt != null -> com.vegavpn.core.model.EngineOverrideMode.XRAY
+            sbRtt != null -> com.vegavpn.core.model.EngineOverrideMode.SING_BOX
+            else -> return@withLock Result.failure(IllegalStateException("Both cores failed reachability probe"))
+        }
+        repos.updatePreferredEngineOverride(serverId, winner)
+        logBuffer.i(TAG, "Auto-Pick Fastest Core for '${profile.name}': winner=${winner.name} (sing-box=${sbRtt ?: "N/A"}ms, xray=${xrayRtt ?: "N/A"}ms)")
+        Result.success(winner)
     }
 
     private suspend fun disconnectInternal(reason: String, keepBlackhole: Boolean) {

@@ -35,6 +35,9 @@ zxing = "3.6.0"
 
 vico = "3.2.0"
 composeUnstyled = "1.49.9"
+composeShimmer = "1.5.0"
+sonner = "0.3.9"
+reorderable = "3.1.0"
 aboutLibraries = "14.2.1"
 detekt = "1.23.8"
 roborazzi = "1.82.0"
@@ -92,9 +95,12 @@ androidx-compose-foundation = { module = "androidx.compose.foundation:foundation
 androidx-compose-material3 = { module = "androidx.compose.material3:material3" }
 androidx-compose-material-icons-extended = { module = "androidx.compose.material:material-icons-extended", version.ref = "composeMaterialIcons" }
 
-# Charts, Unstyled Components & Licenses
+# Charts, Unstyled Components, Shimmer, Toasts, Reorderable & Licenses
 vico-compose-m3 = { module = "com.patrykandpatrick.vico:compose-m3", version.ref = "vico" }
 compose-unstyled = { module = "com.composables:core", version.ref = "composeUnstyled" }
+compose-shimmer = { module = "com.valentinilk.shimmer:compose-shimmer", version.ref = "composeShimmer" }
+sonner = { module = "io.github.dokar3:sonner", version.ref = "sonner" }
+reorderable = { module = "sh.calvin.reorderable:reorderable", version.ref = "reorderable" }
 aboutlibraries-core = { module = "com.mikepenz:aboutlibraries-core", version.ref = "aboutLibraries" }
 aboutlibraries-compose-m3 = { module = "com.mikepenz:aboutlibraries-compose-m3", version.ref = "aboutLibraries" }
 

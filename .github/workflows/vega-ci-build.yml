@@ -260,7 +260,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: engine/singbox/libs/libbox.aar
-          key: vega-singbox-v1.14.10-ndk28.2-extlink-16kb
+          key: vega-singbox-v1.14.10-ndk28.2-extlink-16kb-v2
       - name: Build sing-box libbox.aar
         if: steps.cache-singbox.outputs.cache-hit != 'true'
         run: |
@@ -285,7 +285,7 @@ jobs:
             gomobile init
             gomobile bind -v -target="android/arm64,android/arm,android/amd64" -androidapi 26 -trimpath -buildvcs=false \
               -javapkg=io.nekohasekai -libname=box \
-              -tags="with_gvisor,with_quic,with_wireguard,with_utls,with_clash_api,with_low_memory,http2legacy,badlinkname,tfogo_checklinkname0" \
+              -tags="with_gvisor,with_quic,with_wireguard,with_utls,with_low_memory,http2legacy,badlinkname,tfogo_checklinkname0" \
               -ldflags="-s -w -buildid= -checklinkname=0 -linkmode=external -X github.com/sagernet/sing-box/constant.Version=1.14.10 -X runtime.godebugDefault=multipathtcp=0,tlssha1=1 -extldflags=-Wl,-z,max-page-size=16384,-z,common-page-size=16384" \
               -o "$GITHUB_WORKSPACE/engine/singbox/libs/libbox.aar" ./experimental/libbox
           )
@@ -327,7 +327,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: engine/openvpn/src/main/jniLibs
-          key: vega-ovpn3-3.11.8-mbedtls3.6.8-static-stl-${{ hashFiles('engine/openvpn/src/main/cpp/CMakeLists.txt', 'engine/openvpn/src/main/cpp/vega_openvpn3_jni.cpp') }}
+          key: vega-ovpn3-3.11.8-mbedtls3.6.8-static-stl-v2-${{ hashFiles('engine/openvpn/src/main/cpp/CMakeLists.txt', 'engine/openvpn/src/main/cpp/vega_openvpn3_jni.cpp') }}
       - name: Build OpenVPN 3 Core (static STL, 16 KB aligned)
         if: steps.cache-ovpn3.outputs.cache-hit != 'true'
         run: |
@@ -380,12 +380,19 @@ jobs:
             mkdir -p "$GITHUB_WORKSPACE/engine/openvpn/src/main/jniLibs/$ABI"
             cp "$BUILD_DIR/libvega_openvpn3.so" "$GITHUB_WORKSPACE/engine/openvpn/src/main/jniLibs/$ABI/"
           done
-      - name: Verify 16 KB alignment
+      - name: Strip debug symbols, check JNI exports & verify 16 KB alignment
         run: |
           set -euo pipefail
           SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
-          READELF="$SDK/ndk/${{ env.ANDROID_NDK_VERSION }}/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
+          LLVM_BIN="$SDK/ndk/${{ env.ANDROID_NDK_VERSION }}/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          READELF="$LLVM_BIN/llvm-readelf"
+          STRIP="$LLVM_BIN/llvm-strip"
+          NM="$LLVM_BIN/llvm-nm"
           mkdir -p reports
+          for so in $(find engine/openvpn/src/main/jniLibs -name '*.so' | sort); do
+            "$STRIP" --strip-unneeded "$so"
+            "$NM" -D "$so" | grep -q "Java_com_vegavpn_engine_openvpn_OpenVpn3NativeBridge_nativeStart"
+          done
           python3 scripts/verify_16kb_alignment.py $(find engine/openvpn/src/main/jniLibs -name '*.so' | sort) | tee reports/align_openvpn3.txt
           for so in $(find engine/openvpn/src/main/jniLibs -name '*.so' | sort); do
             echo "--- $so ---" >> reports/align_openvpn3.txt
@@ -422,7 +429,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: engine/tunbridge/src/main/jniLibs
-          key: vega-tunbridge-2.21.0-api26-ndk28.2-16kb
+          key: vega-tunbridge-2.21.0-api26-ndk28.2-16kb-v2
       - name: Build libhev-socks5-tunnel.so (APP_PLATFORM=android-26, 16 KB aligned)
         if: steps.cache-tunbridge.outputs.cache-hit != 'true'
         run: |
@@ -455,12 +462,19 @@ jobs:
               exit 1
             fi
           done
-      - name: Verify 16 KB alignment & collect license header
+      - name: Strip debug symbols, check JNI exports, verify 16 KB alignment & collect license header
         run: |
           set -euo pipefail
           SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
-          READELF="$SDK/ndk/${{ env.ANDROID_NDK_VERSION }}/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
+          LLVM_BIN="$SDK/ndk/${{ env.ANDROID_NDK_VERSION }}/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          READELF="$LLVM_BIN/llvm-readelf"
+          STRIP="$LLVM_BIN/llvm-strip"
+          NM="$LLVM_BIN/llvm-nm"
           mkdir -p reports
+          for so in $(find engine/tunbridge/src/main/jniLibs -name '*.so' | sort); do
+            "$STRIP" --strip-unneeded "$so"
+            "$NM" -D "$so" | grep -q "TProxyStartService"
+          done
           python3 scripts/verify_16kb_alignment.py $(find engine/tunbridge/src/main/jniLibs -name '*.so' | sort) | tee reports/align_tunbridge.txt
           for so in $(find engine/tunbridge/src/main/jniLibs -name '*.so' | sort); do
             echo "--- $so ---" >> reports/align_tunbridge.txt
@@ -776,6 +790,17 @@ jobs:
             echo "| $(basename "$apk") | $sz MB | $za |" >> reports/BUILD_AND_TEST_REPORT.md
             python3 scripts/verify_16kb_alignment.py "$apk" >> reports/final_apk_elf_16kb.txt
           done
+          python3 - <<'PY' >> reports/BUILD_AND_TEST_REPORT.md
+          import glob, zipfile
+          print("\n## Uncompressed Native Library Breakdown (Release APKs)")
+          print("| APK | Library | Uncompressed (MB) |")
+          print("|---|---|---:|")
+          for apk in sorted(glob.glob("dist/apks/*release*.apk")):
+              with zipfile.ZipFile(apk) as z:
+                  sos = [i for i in z.infolist() if i.filename.endswith(".so")]
+                  for info in sorted(sos, key=lambda x: -x.file_size):
+                      print(f"| {apk.split('/')[-1]} | `{info.filename}` | {info.file_size / 1048576:.2f} |")
+          PY
           (cd dist && find . -type f | sort | xargs sha256sum) > reports/SHA256SUMS.txt
           cat reports/BUILD_AND_TEST_REPORT.md
           cat reports/SHA256SUMS.txt
@@ -787,7 +812,14 @@ jobs:
           path: dist/apks/*debug*.apk
           retention-days: 30
 
-      - name: Upload Release APKs (arm64-v8a, armeabi-v7a, universal)
+      - name: Upload Release arm64-v8a APK (primary)
+        uses: actions/upload-artifact@v4
+        with:
+          name: vega-vpn-release-arm64-apk
+          path: dist/apks/*arm64-v8a*release*.apk
+          retention-days: 30
+
+      - name: Upload Release APKs (arm64-v8a, armeabi-v7a)
         uses: actions/upload-artifact@v4
         with:
           name: vega-vpn-release-apks

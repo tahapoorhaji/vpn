@@ -55,11 +55,18 @@ data class ServerEntity(
     val hasInlineSecrets: Boolean,
     val encryptedRawPayload: ByteArray?,
     val verificationState: String = "UNVERIFIED",
+    val preferredEngineOverride: String = "AUTO",
+    val favoriteOrder: Int = 0,
 ) {
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
         if (other !is ServerEntity) return false
-        return id == other.id && updatedAtEpochMs == other.updatedAtEpochMs && lastLatencyMs == other.lastLatencyMs && verificationState == other.verificationState
+        return id == other.id &&
+            updatedAtEpochMs == other.updatedAtEpochMs &&
+            lastLatencyMs == other.lastLatencyMs &&
+            verificationState == other.verificationState &&
+            preferredEngineOverride == other.preferredEngineOverride &&
+            favoriteOrder == other.favoriteOrder
     }
 
     override fun hashCode(): Int = 31 * id.hashCode() + updatedAtEpochMs.hashCode()

@@ -24,8 +24,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -64,6 +62,7 @@ import com.vegavpn.core.designsystem.SmartConnectOrb
 import com.vegavpn.core.designsystem.TitaniumCard
 import com.vegavpn.core.designsystem.VegaColors
 import com.vegavpn.core.designsystem.VegaEmptyState
+import com.vegavpn.core.designsystem.VegaFilterChip
 import com.vegavpn.core.designsystem.VegaIcons
 import com.vegavpn.core.designsystem.VegaRingBufferSparkline
 import com.vegavpn.core.designsystem.VegaStateBanner
@@ -204,9 +203,10 @@ fun DashboardScreen(
     val orbState = when (state.connectionState) {
         is ConnectionState.Idle -> OrbVisualState.IDLE
         is ConnectionState.PreparingPermission, is ConnectionState.Probing -> OrbVisualState.PROBING
-        is ConnectionState.Connecting, is ConnectionState.VerifyingTraffic, is ConnectionState.Reconnecting -> OrbVisualState.CONNECTING
+        is ConnectionState.Connecting -> OrbVisualState.CONNECTING
+        is ConnectionState.VerifyingTraffic -> OrbVisualState.VERIFYING
         is ConnectionState.Connected -> OrbVisualState.CONNECTED
-        is ConnectionState.WaitingForNetwork, is ConnectionState.Disconnecting -> OrbVisualState.WARNING
+        is ConnectionState.Reconnecting, is ConnectionState.WaitingForNetwork, is ConnectionState.Disconnecting -> OrbVisualState.RECONNECTING
         is ConnectionState.Error -> OrbVisualState.ERROR
     }
     val statusText = when (val c = state.connectionState) {
@@ -361,14 +361,10 @@ fun DashboardScreen(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             profiles.forEach { profile ->
-                FilterChip(
+                VegaFilterChip(
+                    label = profile.label,
                     selected = state.selectedProfile == profile,
                     onClick = { viewModel.selectProfile(profile) },
-                    label = { Text(profile.label, maxLines = 1) },
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = VegaColors.EmeraldPulse.copy(alpha = 0.18f),
-                        selectedLabelColor = VegaColors.EmeraldGlow,
-                    ),
                 )
             }
         }

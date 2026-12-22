@@ -1,61 +1,81 @@
 package com.vegavpn.core.designsystem
 
+import android.graphics.RuntimeShader
+import android.os.Build
 import android.text.BidiFormatter
+import androidx.annotation.RequiresApi
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.ShaderBrush
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
@@ -68,7 +88,9 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -76,15 +98,26 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.currentStateAsState
-import com.composeunstyled.Dialog
-import com.composeunstyled.DialogPanel
 import com.composeunstyled.DialogState
-import com.composeunstyled.Scrim
+import com.composeunstyled.UnstyledDialog
+import com.composeunstyled.UnstyledDialogPanel
+import com.composeunstyled.UnstyledScrim
+import com.composeunstyled.UnstyledTab
+import com.composeunstyled.UnstyledTabGroup
+import com.composeunstyled.UnstyledTabList
+import com.dokar.sonner.Toast
+import com.dokar.sonner.ToastType
+import com.dokar.sonner.Toaster
+import com.dokar.sonner.ToasterState
+import com.dokar.sonner.rememberToasterState
+import com.valentinilk.shimmer.ShimmerBounds
+import com.valentinilk.shimmer.rememberShimmer
+import com.valentinilk.shimmer.shimmer
 import com.vegavpn.core.model.EngineId
 import com.vegavpn.core.model.ServerVerificationState
 
 /**
- * Spacing, shape, and elevation design tokens (Obsidian & Emerald 17-pillar system).
+ * Spacing, shape, and elevation design tokens (Obsidian & Emerald V2 single source of truth).
  */
 object VegaTokens {
     val SpaceXs = 4.dp
@@ -103,6 +136,127 @@ object VegaTokens {
 }
 
 /**
+ * Unified press-scale spring micro-interaction for all interactive VEGA controls.
+ */
+fun Modifier.vegaPressScale(
+    enabled: Boolean = true,
+    targetScale: Float = 0.965f,
+    interactionSource: MutableInteractionSource? = null,
+): Modifier = composed {
+    if (!enabled || LocalVegaReducedMotion.current) return@composed this
+    val src = interactionSource ?: return@composed this
+    val pressed by src.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) targetScale else 1f,
+        animationSpec = VegaMotion.snappy,
+        label = "vegaPressScale",
+    )
+    graphicsLayer {
+        scaleX = scale
+        scaleY = scale
+    }
+}
+
+/**
+ * Global CompositionLocal providing the unified Sonner-backed Obsidian Toast controller.
+ */
+val LocalVegaToaster = staticCompositionLocalOf<ToasterState?> { null }
+
+@Composable
+fun rememberVegaToasterState(): ToasterState = rememberToasterState()
+
+@Composable
+fun VegaToastHost(
+    toaster: ToasterState,
+    modifier: Modifier = Modifier,
+) {
+    val ext = LocalVegaColors.current
+    Toaster(
+        state = toaster,
+        modifier = modifier,
+        alignment = Alignment.BottomCenter,
+        darkTheme = ext.isDark,
+        containerPadding = PaddingValues(horizontal = VegaTokens.SpaceLg, vertical = 14.dp),
+        border = { toast ->
+            val accent = when (toast.type) {
+                ToastType.Success -> VegaColors.EmeraldPulse
+                ToastType.Warning -> VegaColors.AmberCaution
+                ToastType.Error -> VegaColors.CrimsonAlert
+                else -> ext.hairlineHighlight
+            }
+            BorderStroke(VegaTokens.HairlineWidth, accent.copy(alpha = 0.55f))
+        },
+        background = { _ -> SolidColor(MaterialTheme.colorScheme.surface) },
+        contentColor = { _ -> MaterialTheme.colorScheme.onSurface },
+        shape = { _ -> RoundedCornerShape(VegaTokens.RadiusMd) },
+    )
+}
+
+fun ToasterState.showVegaToast(
+    message: String,
+    type: ToastType = ToastType.Normal,
+) {
+    show(Toast(message = message, type = type))
+}
+
+/**
+ * Unified Obsidian screen container with consistent background & padding.
+ */
+@Composable
+fun VegaScreenScaffold(
+    modifier: Modifier = Modifier,
+    floatingActionButton: (@Composable () -> Unit)? = null,
+    content: @Composable BoxScope.() -> Unit,
+) {
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background),
+    ) {
+        content()
+        if (floatingActionButton != null) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(VegaTokens.SpaceLg),
+            ) {
+                floatingActionButton()
+            }
+        }
+    }
+}
+
+@Composable
+fun VegaSectionHeader(
+    title: String,
+    modifier: Modifier = Modifier,
+    icon: ImageVector? = null,
+    trailing: (@Composable RowScope.() -> Unit)? = null,
+) {
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+            if (icon != null) {
+                Icon(icon, null, tint = VegaColors.EmeraldPulse, modifier = Modifier.size(24.dp))
+                Spacer(Modifier.width(VegaTokens.SpaceSm))
+            }
+            Text(
+                text = title,
+                style = MaterialTheme.typography.headlineMedium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (trailing != null) {
+            Row(verticalAlignment = Alignment.CenterVertically, content = trailing)
+        }
+    }
+}
+
+/**
  * Obsidian elevated card with crisp 1.dp TitaniumHairline edge stroke.
  * Uses pure surface elevation steps — ZERO real-time RenderEffect blur overhead.
  */
@@ -118,14 +272,20 @@ fun TitaniumCard(
     val bg = if (elevated) ext.elevatedSurface else MaterialTheme.colorScheme.surface
     val border = BorderStroke(VegaTokens.HairlineWidth, accentBorder ?: ext.hairline)
     val shape = RoundedCornerShape(VegaTokens.RadiusLg)
+    val interaction = remember { MutableInteractionSource() }
+    val haptics = LocalHapticFeedback.current
 
     if (onClick != null) {
         Surface(
-            modifier = modifier,
+            modifier = modifier.vegaPressScale(interactionSource = interaction),
             shape = shape,
             color = bg,
             border = border,
-            onClick = onClick,
+            onClick = {
+                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onClick()
+            },
+            interactionSource = interaction,
         ) {
             Column(modifier = Modifier.padding(VegaTokens.SpaceLg), content = content)
         }
@@ -141,9 +301,103 @@ fun TitaniumCard(
     }
 }
 
+@Composable
+fun VegaCard(
+    modifier: Modifier = Modifier,
+    elevated: Boolean = false,
+    accentBorder: Color? = null,
+    expanded: Boolean = true,
+    onClick: (() -> Unit)? = null,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val reducedMotion = LocalVegaReducedMotion.current
+    TitaniumCard(
+        modifier = modifier,
+        elevated = elevated,
+        accentBorder = accentBorder,
+        onClick = onClick,
+    ) {
+        AnimatedVisibility(
+            visible = expanded,
+            enter = if (reducedMotion) fadeIn(tween(0)) else expandVertically() + fadeIn(),
+            exit = if (reducedMotion) fadeOut(tween(0)) else shrinkVertically() + fadeOut(),
+        ) {
+            Column(content = content)
+        }
+    }
+}
+
 /**
- * Accessible unstyled Dialog powered by `com.composables:core` (compose-unstyled).
- * No deprecated BottomSheet used anywhere.
+ * Canonical single-source-of-truth row component for lists, hub menus, settings,
+ * history, vault entries, and diagnostics across ALL 15 screens.
+ */
+@Composable
+fun VegaListItem(
+    title: String,
+    modifier: Modifier = Modifier,
+    subtitle: String? = null,
+    ltrMeta: String? = null,
+    leadingIcon: ImageVector? = null,
+    leadingTint: Color = VegaColors.EmeraldPulse,
+    accentBorder: Color? = null,
+    onClick: (() -> Unit)? = null,
+    trailing: (@Composable RowScope.() -> Unit)? = null,
+) {
+    val ext = LocalVegaColors.current
+    TitaniumCard(
+        modifier = modifier.fillMaxWidth(),
+        accentBorder = accentBorder,
+        onClick = onClick,
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (leadingIcon != null) {
+                Box(
+                    modifier = Modifier
+                        .size(38.dp)
+                        .clip(RoundedCornerShape(VegaTokens.RadiusMd))
+                        .background(leadingTint.copy(alpha = 0.12f))
+                        .border(VegaTokens.HairlineWidth, leadingTint.copy(alpha = 0.25f), RoundedCornerShape(VegaTokens.RadiusMd)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(leadingIcon, null, tint = leadingTint, modifier = Modifier.size(18.dp))
+                }
+                Spacer(Modifier.width(VegaTokens.SpaceMd))
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (!subtitle.isNullOrBlank()) {
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = ext.textMuted,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                if (!ltrMeta.isNullOrBlank()) {
+                    LtrIsolated {
+                        MonoMetricText(ltrMeta, color = ext.textMuted, fontSizeSp = 11f)
+                    }
+                }
+            }
+            if (trailing != null) {
+                Spacer(Modifier.width(VegaTokens.SpaceSm))
+                Row(verticalAlignment = Alignment.CenterVertically, content = trailing)
+            }
+        }
+    }
+}
+
+/**
+ * Accessible unstyled Dialog powered by `com.composeunstyled` (zero deprecated APIs).
  */
 @Composable
 fun VegaDialog(
@@ -154,13 +408,13 @@ fun VegaDialog(
 ) {
     val ext = LocalVegaColors.current
     val reducedMotion = LocalVegaReducedMotion.current
-    Dialog(state = state, onDismiss = onDismiss) {
-        Scrim(
-            scrimColor = Color.Black.copy(alpha = 0.68f),
+    UnstyledDialog(state = state, onDismiss = onDismiss) {
+        UnstyledScrim(
+            scrimColor = Color.Black.copy(alpha = 0.70f),
             enter = fadeIn(tween(if (reducedMotion) 0 else 200)),
             exit = fadeOut(tween(if (reducedMotion) 0 else 150)),
         )
-        DialogPanel(
+        UnstyledDialogPanel(
             modifier = Modifier
                 .padding(VegaTokens.SpaceXl)
                 .widthIn(max = 460.dp)
@@ -181,6 +435,132 @@ fun VegaDialog(
     }
 }
 
+/**
+ * Accessible modal sheet anchored to bottom using UnstyledDialog (NO deprecated BottomSheet).
+ */
+@Composable
+fun VegaModalSheet(
+    state: DialogState,
+    title: String,
+    onDismiss: () -> Unit = { state.visible = false },
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val ext = LocalVegaColors.current
+    val reducedMotion = LocalVegaReducedMotion.current
+    UnstyledDialog(state = state, onDismiss = onDismiss) {
+        UnstyledScrim(
+            scrimColor = Color.Black.copy(alpha = 0.72f),
+            enter = fadeIn(tween(if (reducedMotion) 0 else 180)),
+            exit = fadeOut(tween(if (reducedMotion) 0 else 140)),
+        )
+        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+            UnstyledDialogPanel(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 540.dp)
+                    .border(
+                        VegaTokens.HairlineWidth,
+                        ext.hairlineHighlight,
+                        RoundedCornerShape(topStart = VegaTokens.RadiusLg, topEnd = VegaTokens.RadiusLg),
+                    ),
+                shape = RoundedCornerShape(topStart = VegaTokens.RadiusLg, topEnd = VegaTokens.RadiusLg),
+                backgroundColor = MaterialTheme.colorScheme.surface,
+                contentColor = MaterialTheme.colorScheme.onSurface,
+                enter = if (reducedMotion) fadeIn(tween(0)) else slideInVertically { it / 2 } + fadeIn(tween(180)),
+                exit = if (reducedMotion) fadeOut(tween(0)) else slideOutVertically { it / 2 } + fadeOut(tween(140)),
+                contentPadding = PaddingValues(VegaTokens.SpaceLg),
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(VegaTokens.SpaceSm)) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.CenterHorizontally)
+                            .width(36.dp)
+                            .height(4.dp)
+                            .clip(RoundedCornerShape(VegaTokens.RadiusPill))
+                            .background(ext.hairlineHighlight),
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(title, style = MaterialTheme.typography.titleLarge)
+                    content()
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Unified segmented tab bar powered by `com.composeunstyled.UnstyledTabGroup`.
+ */
+@Composable
+fun VegaTabBar(
+    tabs: List<String>,
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val ext = LocalVegaColors.current
+    val haptics = LocalHapticFeedback.current
+    val keys = remember(tabs) { tabs.indices.map { "tab_$it" } }
+    val selectedKey = keys.getOrElse(selectedIndex) { keys.firstOrNull().orEmpty() }
+    UnstyledTabGroup(
+        selectedTab = selectedKey,
+        tabs = keys,
+        modifier = modifier.fillMaxWidth(),
+    ) {
+        UnstyledTabList(
+            modifier = Modifier
+                .fillMaxWidth()
+                .border(VegaTokens.HairlineWidth, ext.hairline, RoundedCornerShape(VegaTokens.RadiusMd)),
+            shape = RoundedCornerShape(VegaTokens.RadiusMd),
+            backgroundColor = MaterialTheme.colorScheme.surface,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+            contentPadding = PaddingValues(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            tabs.forEachIndexed { idx, label ->
+                val isSelected = idx == selectedIndex
+                UnstyledTab(
+                    key = keys[idx],
+                    selected = isSelected,
+                    onSelected = {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onSelect(idx)
+                    },
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(VegaTokens.RadiusSm),
+                    backgroundColor = if (isSelected) VegaColors.EmeraldPulse.copy(alpha = 0.18f) else Color.Transparent,
+                    contentColor = if (isSelected) VegaColors.EmeraldGlow else ext.textMuted,
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                ) {
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelLarge,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Helper to copy plain text to clipboard safely across all APIs using Android ClipboardManager
+ * (avoids deprecated Compose `LocalClipboardManager`).
+ */
+fun copyTextToClipboard(context: android.content.Context, label: String, text: String) {
+    val cm = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+    cm?.setPrimaryClip(android.content.ClipData.newPlainText(label, text))
+}
+
+/**
+ * Helper to read plain text from clipboard safely across all APIs without deprecated Compose APIs.
+ */
+fun readTextFromClipboard(context: android.content.Context): String {
+    val cm = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+    return cm?.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()
+}
+
 @Composable
 fun VegaPrimaryButton(
     text: String,
@@ -190,24 +570,32 @@ fun VegaPrimaryButton(
     icon: ImageVector? = null,
 ) {
     val haptics = LocalHapticFeedback.current
-    Button(
+    val interaction = remember { MutableInteractionSource() }
+    Surface(
         onClick = {
             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
             onClick()
         },
         enabled = enabled,
-        modifier = modifier.height(VegaTokens.MinTouchTarget),
+        interactionSource = interaction,
         shape = RoundedCornerShape(VegaTokens.RadiusMd),
-        colors = ButtonDefaults.buttonColors(
-            containerColor = VegaColors.EmeraldPulse,
-            contentColor = Color(0xFF022C22),
-        ),
+        color = if (enabled) VegaColors.EmeraldPulse else VegaColors.EmeraldPulse.copy(alpha = 0.35f),
+        contentColor = Color(0xFF022C22),
+        modifier = modifier
+            .height(VegaTokens.MinTouchTarget)
+            .vegaPressScale(enabled = enabled, interactionSource = interaction),
     ) {
-        if (icon != null) {
-            Icon(icon, null, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(VegaTokens.SpaceSm))
+        Row(
+            modifier = Modifier.padding(horizontal = VegaTokens.SpaceLg),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (icon != null) {
+                Icon(icon, null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(VegaTokens.SpaceSm))
+            }
+            Text(text, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        Text(text, style = MaterialTheme.typography.labelLarge, maxLines = 1)
     }
 }
 
@@ -220,19 +608,413 @@ fun VegaSecondaryButton(
     icon: ImageVector? = null,
 ) {
     val ext = LocalVegaColors.current
-    OutlinedButton(
-        onClick = onClick,
+    val haptics = LocalHapticFeedback.current
+    val interaction = remember { MutableInteractionSource() }
+    Surface(
+        onClick = {
+            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            onClick()
+        },
         enabled = enabled,
-        modifier = modifier.height(VegaTokens.MinTouchTarget),
+        interactionSource = interaction,
         shape = RoundedCornerShape(VegaTokens.RadiusMd),
-        border = BorderStroke(VegaTokens.HairlineWidth, ext.hairlineHighlight),
+        color = if (enabled) ext.elevatedSurface else ext.elevatedSurface.copy(alpha = 0.45f),
+        contentColor = if (enabled) MaterialTheme.colorScheme.onSurface else ext.textMuted,
+        border = BorderStroke(VegaTokens.HairlineWidth, ext.hairlineHighlight.copy(alpha = if (enabled) 1f else 0.4f)),
+        modifier = modifier
+            .height(VegaTokens.MinTouchTarget)
+            .vegaPressScale(enabled = enabled, interactionSource = interaction),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (icon != null) {
+                Icon(icon, null, modifier = Modifier.size(17.dp))
+                Spacer(Modifier.width(6.dp))
+            }
+            Text(text, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+@Composable
+fun VegaDangerButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    icon: ImageVector? = null,
+) {
+    val haptics = LocalHapticFeedback.current
+    val interaction = remember { MutableInteractionSource() }
+    Surface(
+        onClick = {
+            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+            onClick()
+        },
+        enabled = enabled,
+        interactionSource = interaction,
+        shape = RoundedCornerShape(VegaTokens.RadiusMd),
+        color = VegaColors.CrimsonAlert.copy(alpha = if (enabled) 0.16f else 0.08f),
+        contentColor = VegaColors.CrimsonAlert,
+        border = BorderStroke(VegaTokens.HairlineWidth, VegaColors.CrimsonAlert.copy(alpha = if (enabled) 0.55f else 0.25f)),
+        modifier = modifier
+            .height(VegaTokens.MinTouchTarget)
+            .vegaPressScale(enabled = enabled, interactionSource = interaction),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (icon != null) {
+                Icon(icon, null, modifier = Modifier.size(17.dp))
+                Spacer(Modifier.width(6.dp))
+            }
+            Text(text, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+@Composable
+fun VegaTextButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    color: Color = VegaColors.EmeraldGlow,
+    icon: ImageVector? = null,
+) {
+    val haptics = LocalHapticFeedback.current
+    Row(
+        modifier = modifier
+            .clip(RoundedCornerShape(VegaTokens.RadiusSm))
+            .clickable(role = Role.Button) {
+                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onClick()
+            }
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         if (icon != null) {
-            Icon(icon, null, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(6.dp))
+            Icon(icon, null, tint = color, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(4.dp))
         }
-        Text(text, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+        Text(text, style = MaterialTheme.typography.labelLarge, color = color, maxLines = 1)
     }
+}
+
+@Composable
+fun VegaIconButton(
+    icon: ImageVector,
+    contentDescription: String?,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    tint: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+    size: Dp = 40.dp,
+) {
+    val haptics = LocalHapticFeedback.current
+    val interaction = remember { MutableInteractionSource() }
+    Box(
+        modifier = modifier
+            .size(size)
+            .vegaPressScale(targetScale = 0.90f, interactionSource = interaction)
+            .clip(CircleShape)
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                role = Role.Button,
+            ) {
+                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onClick()
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(icon, contentDescription = contentDescription, tint = tint, modifier = Modifier.size(19.dp))
+    }
+}
+
+@Composable
+fun VegaFloatingActionButton(
+    icon: ImageVector,
+    contentDescription: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val haptics = LocalHapticFeedback.current
+    val interaction = remember { MutableInteractionSource() }
+    Surface(
+        onClick = {
+            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            onClick()
+        },
+        interactionSource = interaction,
+        shape = RoundedCornerShape(VegaTokens.RadiusLg),
+        color = VegaColors.EmeraldPulse,
+        contentColor = Color(0xFF022C22),
+        border = BorderStroke(VegaTokens.HairlineWidth, VegaColors.EmeraldGlow.copy(alpha = 0.65f)),
+        modifier = modifier
+            .size(56.dp)
+            .vegaPressScale(targetScale = 0.93f, interactionSource = interaction),
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Icon(icon, contentDescription = contentDescription, modifier = Modifier.size(24.dp))
+        }
+    }
+}
+
+/**
+ * Custom Obsidian & Emerald animated Switch (zero raw Material 3 Switch).
+ */
+@Composable
+fun VegaSwitch(
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+) {
+    val ext = LocalVegaColors.current
+    val haptics = LocalHapticFeedback.current
+    val reducedMotion = LocalVegaReducedMotion.current
+    val trackColor by animateColorAsState(
+        targetValue = if (checked) VegaColors.EmeraldPulse else ext.elevatedSurface,
+        animationSpec = VegaMotion.durationSpec(reducedMotion, 180),
+        label = "vegaSwitchTrack",
+    )
+    val thumbOffset by animateDpAsState(
+        targetValue = if (checked) 22.dp else 2.dp,
+        animationSpec = if (reducedMotion) tween(0) else spring(stiffness = 700f, dampingRatio = 0.78f),
+        label = "vegaSwitchThumb",
+    )
+    val borderColor = if (checked) VegaColors.EmeraldGlow.copy(alpha = 0.6f) else ext.hairlineHighlight
+
+    Box(
+        modifier = modifier
+            .width(48.dp)
+            .height(28.dp)
+            .clip(RoundedCornerShape(VegaTokens.RadiusPill))
+            .background(if (enabled) trackColor else trackColor.copy(alpha = 0.4f))
+            .border(VegaTokens.HairlineWidth, borderColor, RoundedCornerShape(VegaTokens.RadiusPill))
+            .clickable(enabled = enabled, role = Role.Switch) {
+                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onCheckedChange(!checked)
+            },
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        Box(
+            modifier = Modifier
+                .offset(x = thumbOffset)
+                .size(22.dp)
+                .clip(CircleShape)
+                .background(if (checked) Color(0xFF022C22) else MaterialTheme.colorScheme.onSurfaceVariant),
+        )
+    }
+}
+
+/**
+ * Custom Obsidian & Emerald FilterChip (zero raw Material 3 FilterChip).
+ */
+@Composable
+fun VegaFilterChip(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    icon: ImageVector? = null,
+) {
+    val ext = LocalVegaColors.current
+    val haptics = LocalHapticFeedback.current
+    val interaction = remember { MutableInteractionSource() }
+    val bg = if (selected) VegaColors.EmeraldPulse.copy(alpha = 0.18f) else MaterialTheme.colorScheme.surface
+    val border = if (selected) VegaColors.EmeraldPulse.copy(alpha = 0.65f) else ext.hairline
+    val contentColor = if (selected) VegaColors.EmeraldGlow else MaterialTheme.colorScheme.onSurfaceVariant
+
+    Surface(
+        onClick = {
+            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            onClick()
+        },
+        interactionSource = interaction,
+        shape = RoundedCornerShape(VegaTokens.RadiusPill),
+        color = bg,
+        border = BorderStroke(VegaTokens.HairlineWidth, border),
+        modifier = modifier
+            .height(34.dp)
+            .vegaPressScale(targetScale = 0.95f, interactionSource = interaction),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center,
+        ) {
+            if (icon != null) {
+                Icon(icon, null, tint = contentColor, modifier = Modifier.size(14.dp))
+                Spacer(Modifier.width(5.dp))
+            }
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium.copy(
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                ),
+                color = contentColor,
+                maxLines = 1,
+            )
+        }
+    }
+}
+
+/**
+ * Unified Obsidian text field (zero raw Material 3 OutlinedTextField).
+ */
+@Composable
+fun VegaTextField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    label: String? = null,
+    placeholder: String? = null,
+    leadingIcon: ImageVector? = null,
+    trailingIcon: ImageVector? = null,
+    onTrailingClick: (() -> Unit)? = null,
+    singleLine: Boolean = true,
+    minLines: Int = 1,
+    maxLines: Int = if (singleLine) 1 else 6,
+    visualTransformation: VisualTransformation = VisualTransformation.None,
+    monospace: Boolean = false,
+) {
+    val ext = LocalVegaColors.current
+    Column(modifier = modifier.fillMaxWidth()) {
+        if (!label.isNullOrBlank()) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = ext.textMuted,
+                modifier = Modifier.padding(bottom = 4.dp),
+            )
+        }
+        val textStyle = (if (monospace) VegaMonoStyle else MaterialTheme.typography.bodyMedium)
+            .copy(color = MaterialTheme.colorScheme.onSurface)
+        BasicTextField(
+            value = value,
+            onValueChange = onValueChange,
+            singleLine = singleLine,
+            minLines = minLines,
+            maxLines = maxLines,
+            textStyle = textStyle,
+            visualTransformation = visualTransformation,
+            cursorBrush = SolidColor(VegaColors.EmeraldPulse),
+            decorationBox = { inner ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(VegaTokens.RadiusMd))
+                        .background(ext.elevatedSurface)
+                        .border(VegaTokens.HairlineWidth, ext.hairlineHighlight.copy(alpha = 0.7f), RoundedCornerShape(VegaTokens.RadiusMd))
+                        .padding(horizontal = 12.dp, vertical = 12.dp),
+                    verticalAlignment = if (singleLine) Alignment.CenterVertically else Alignment.Top,
+                ) {
+                    if (leadingIcon != null) {
+                        Icon(leadingIcon, null, tint = ext.textMuted, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                    }
+                    Box(modifier = Modifier.weight(1f)) {
+                        if (value.isEmpty() && !placeholder.isNullOrBlank()) {
+                            Text(
+                                text = placeholder,
+                                style = textStyle,
+                                color = ext.textMuted,
+                                maxLines = maxLines,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        inner()
+                    }
+                    if (trailingIcon != null) {
+                        Spacer(Modifier.width(6.dp))
+                        Icon(
+                            trailingIcon,
+                            null,
+                            tint = ext.textMuted,
+                            modifier = Modifier
+                                .size(18.dp)
+                                .then(if (onTrailingClick != null) Modifier.clickable(onClick = onTrailingClick) else Modifier),
+                        )
+                    }
+                }
+            },
+        )
+    }
+}
+
+@Composable
+fun VegaSearchBar(
+    query: String,
+    onQueryChange: (String) -> Unit,
+    placeholder: String,
+    modifier: Modifier = Modifier,
+) {
+    VegaTextField(
+        value = query,
+        onValueChange = onQueryChange,
+        placeholder = placeholder,
+        leadingIcon = VegaIcons.Search,
+        trailingIcon = if (query.isNotEmpty()) VegaIcons.Close else null,
+        onTrailingClick = { onQueryChange("") },
+        singleLine = true,
+        modifier = modifier,
+    )
+}
+
+@Composable
+fun VegaSlider(
+    value: Float,
+    onValueChange: (Float) -> Unit,
+    modifier: Modifier = Modifier,
+    valueRange: ClosedFloatingPointRange<Float> = 0f..1f,
+) {
+    val ext = LocalVegaColors.current
+    Slider(
+        value = value,
+        onValueChange = onValueChange,
+        valueRange = valueRange,
+        modifier = modifier,
+        colors = SliderDefaults.colors(
+            thumbColor = VegaColors.EmeraldPulse,
+            activeTrackColor = VegaColors.EmeraldPulse,
+            inactiveTrackColor = ext.hairlineHighlight,
+        ),
+    )
+}
+
+@Composable
+fun VegaProgressBar(
+    progress: Float,
+    modifier: Modifier = Modifier,
+    color: Color = VegaColors.EmeraldPulse,
+) {
+    val ext = LocalVegaColors.current
+    LinearProgressIndicator(
+        progress = { progress.coerceIn(0f, 1f) },
+        modifier = modifier
+            .fillMaxWidth()
+            .height(6.dp)
+            .clip(RoundedCornerShape(VegaTokens.RadiusPill)),
+        color = color,
+        trackColor = ext.elevatedSurface,
+    )
+}
+
+@Composable
+fun VegaSpinner(
+    modifier: Modifier = Modifier,
+    size: Dp = 20.dp,
+) {
+    CircularProgressIndicator(
+        modifier = modifier.size(size),
+        color = VegaColors.EmeraldPulse,
+        strokeWidth = 2.dp,
+    )
 }
 
 @Composable
@@ -282,6 +1064,20 @@ fun VegaStateBanner(
 }
 
 @Composable
+fun VegaErrorBanner(
+    message: String,
+    modifier: Modifier = Modifier,
+    actionLabel: String? = null,
+    onAction: (() -> Unit)? = null,
+) = VegaStateBanner(
+    message = message,
+    isError = true,
+    modifier = modifier,
+    actionLabel = actionLabel,
+    onAction = onAction,
+)
+
+@Composable
 fun VegaEmptyState(
     icon: ImageVector,
     title: String,
@@ -326,8 +1122,8 @@ fun VegaEmptyState(
 }
 
 /**
- * Draw-phase GPU skeleton shimmer card with zero recomposition per frame.
- * Automatically pauses when lifecycle < RESUMED or Reduced Motion is enabled.
+ * Synchronized GPU skeleton shimmer powered by `com.valentinilk.shimmer:compose-shimmer:1.5.0`.
+ * Auto-disabled when Reduced Motion is enabled or Lifecycle < RESUMED.
  */
 @Composable
 fun VegaSkeletonCard(modifier: Modifier = Modifier, height: Dp = 76.dp) {
@@ -335,15 +1131,11 @@ fun VegaSkeletonCard(modifier: Modifier = Modifier, height: Dp = 76.dp) {
     val reducedMotion = LocalVegaReducedMotion.current
     val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
     val animate = !reducedMotion && lifecycle.isAtLeast(Lifecycle.State.RESUMED)
-    val phase = if (animate) {
-        rememberInfiniteTransition(label = "skeleton").animateFloat(
-            initialValue = 0f,
-            targetValue = 1f,
-            animationSpec = infiniteRepeatable(tween(1150, easing = LinearEasing)),
-            label = "skeletonPhase",
-        ).value
+    val shimmerMod = if (animate) {
+        val shimmerInstance = rememberShimmer(shimmerBounds = ShimmerBounds.Window)
+        Modifier.shimmer(shimmerInstance)
     } else {
-        0.5f
+        Modifier
     }
 
     Box(
@@ -352,20 +1144,20 @@ fun VegaSkeletonCard(modifier: Modifier = Modifier, height: Dp = 76.dp) {
             .height(height)
             .clip(RoundedCornerShape(VegaTokens.RadiusLg))
             .background(MaterialTheme.colorScheme.surface)
-            .border(VegaTokens.HairlineWidth, ext.hairline, RoundedCornerShape(VegaTokens.RadiusLg)),
+            .border(VegaTokens.HairlineWidth, ext.hairline, RoundedCornerShape(VegaTokens.RadiusLg))
+            .then(shimmerMod),
     ) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val sweepX = size.width * (phase * 1.4f - 0.2f)
-            drawRect(
-                brush = Brush.linearGradient(
-                    colors = listOf(Color.Transparent, ext.hairlineHighlight.copy(alpha = 0.22f), Color.Transparent),
-                    start = Offset(sweepX - size.width * 0.3f, 0f),
-                    end = Offset(sweepX + size.width * 0.3f, size.height),
-                ),
-            )
-        }
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(ext.elevatedSurface.copy(alpha = 0.35f)),
+        )
     }
 }
+
+@Composable
+fun VegaSkeletonRow(modifier: Modifier = Modifier) =
+    VegaSkeletonCard(modifier = modifier, height = 62.dp)
 
 /**
  * Zero-allocation Ring-Buffer GPU Canvas Sparkline for live Dashboard speed.
@@ -458,6 +1250,7 @@ fun MonoMetricText(
             color = color,
             style = VegaMonoStyle.copy(fontSize = fontSizeSp.sp, fontWeight = fontWeight),
             maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }
@@ -529,18 +1322,46 @@ fun EngineBadge(
     }
 }
 
+/**
+ * Full 7-state Hero Smart Connect Orb choreography.
+ */
 enum class OrbVisualState {
     IDLE,
     PROBING,
     CONNECTING,
+    VERIFYING,
     CONNECTED,
-    WARNING,
+    RECONNECTING,
     ERROR,
 }
 
+private const val ORB_AGSL_SRC = """
+uniform float2 uResolution;
+uniform float uTime;
+uniform half4 uAccent;
+half4 main(float2 fragCoord) {
+    float2 uv = (fragCoord - 0.5 * uResolution) / min(uResolution.x, uResolution.y);
+    float d = length(uv);
+    float ring = smoothstep(0.49, 0.36, d) * smoothstep(0.18, 0.36, d);
+    float wave = 0.5 + 0.5 * sin(atan(uv.y, uv.x) * 3.0 + uTime * 2.2);
+    float a = ring * wave * 0.22;
+    return half4(uAccent.rgb * a, a);
+}
+"""
+
+@RequiresApi(Build.VERSION_CODES.TIRAMISU)
+private fun createOrbShaderBrush(accent: Color, time: Float, size: Size): ShaderBrush? = runCatching {
+    val shader = RuntimeShader(ORB_AGSL_SRC)
+    shader.setFloatUniform("uResolution", size.width.coerceAtLeast(1f), size.height.coerceAtLeast(1f))
+    shader.setFloatUniform("uTime", time)
+    shader.setColorUniform("uAccent", android.graphics.Color.argb(255, (accent.red * 255).toInt(), (accent.green * 255).toInt(), (accent.blue * 255).toInt()))
+    ShaderBrush(shader)
+}.getOrNull()
+
 /**
- * Hero Smart Connect Orb drawn purely on GPU Canvas with draw-phase animation.
- * Pauses continuous animations immediately when Lifecycle < RESUMED or Reduced Motion is enabled.
+ * Hero Smart Connect Orb drawn purely on GPU Canvas with 7-state draw-phase choreography,
+ * subtle optional API 33+ AGSL RuntimeShader ring glow, vector fallback on API 26–32,
+ * and automatic pause when Lifecycle < RESUMED or Reduced Motion is enabled.
  */
 @Composable
 fun SmartConnectOrb(
@@ -549,30 +1370,36 @@ fun SmartConnectOrb(
     actionHint: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    size: Dp = 208.dp,
+    size: Dp = 216.dp,
 ) {
     val ext = LocalVegaColors.current
     val reducedMotion = LocalVegaReducedMotion.current
     val lifecycleState by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
     val animateActive = !reducedMotion && lifecycleState.isAtLeast(Lifecycle.State.RESUMED)
     val haptics = LocalHapticFeedback.current
+    val interaction = remember { MutableInteractionSource() }
 
     val accentColor by animateColorAsState(
         targetValue = when (visualState) {
             OrbVisualState.IDLE -> ext.hairlineHighlight
             OrbVisualState.PROBING -> VegaColors.CyanAccent
             OrbVisualState.CONNECTING -> VegaColors.EmeraldGlow
+            OrbVisualState.VERIFYING -> VegaColors.EmeraldPulse
             OrbVisualState.CONNECTED -> VegaColors.EmeraldPulse
-            OrbVisualState.WARNING -> VegaColors.AmberCaution
+            OrbVisualState.RECONNECTING -> VegaColors.AmberCaution
             OrbVisualState.ERROR -> VegaColors.CrimsonAlert
         },
-        animationSpec = tween(durationMillis = if (reducedMotion) 0 else 360, easing = FastOutSlowInEasing),
+        animationSpec = VegaMotion.durationSpec(reducedMotion, 320),
         label = "orbColor",
     )
 
     val scale by animateFloatAsState(
-        targetValue = if (visualState == OrbVisualState.CONNECTED) 1.03f else 1.0f,
-        animationSpec = spring(stiffness = Spring.StiffnessMediumLow, dampingRatio = Spring.DampingRatioMediumBouncy),
+        targetValue = when (visualState) {
+            OrbVisualState.CONNECTED -> 1.035f
+            OrbVisualState.VERIFYING -> 1.015f
+            else -> 1.0f
+        },
+        animationSpec = VegaMotion.smooth,
         label = "orbScale",
     )
 
@@ -584,9 +1411,11 @@ fun SmartConnectOrb(
             animationSpec = infiniteRepeatable(
                 animation = tween(
                     durationMillis = when (visualState) {
-                        OrbVisualState.PROBING, OrbVisualState.CONNECTING -> 1250
-                        OrbVisualState.CONNECTED -> 4800
-                        else -> 7600
+                        OrbVisualState.CONNECTING -> 980
+                        OrbVisualState.PROBING, OrbVisualState.VERIFYING -> 1350
+                        OrbVisualState.RECONNECTING -> 2100
+                        OrbVisualState.CONNECTED -> 5200
+                        else -> 8200
                     },
                     easing = LinearEasing,
                 ),
@@ -598,10 +1427,13 @@ fun SmartConnectOrb(
     }
     val breath = if (animateActive) {
         infinite.animateFloat(
-            initialValue = 0.38f,
-            targetValue = 0.88f,
+            initialValue = 0.36f,
+            targetValue = 0.90f,
             animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 2200, easing = FastOutSlowInEasing),
+                animation = tween(
+                    durationMillis = if (visualState == OrbVisualState.RECONNECTING) 1200 else 2200,
+                    easing = FastOutSlowInEasing,
+                ),
                 repeatMode = RepeatMode.Reverse,
             ),
             label = "orbBreath",
@@ -609,13 +1441,26 @@ fun SmartConnectOrb(
     } else {
         0.65f
     }
+    val errorShakeX = if (animateActive && visualState == OrbVisualState.ERROR) {
+        infinite.animateFloat(
+            initialValue = -3f,
+            targetValue = 3f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(90, easing = LinearEasing),
+                repeatMode = RepeatMode.Reverse,
+            ),
+            label = "orbErrorShake",
+        ).value
+    } else {
+        0f
+    }
 
     val icon = when (visualState) {
         OrbVisualState.CONNECTED -> VegaIcons.ShieldCheck
-        OrbVisualState.WARNING -> VegaIcons.AlertTriangle
+        OrbVisualState.RECONNECTING -> VegaIcons.AlertTriangle
         OrbVisualState.ERROR -> VegaIcons.ShieldAlert
-        OrbVisualState.PROBING, OrbVisualState.CONNECTING -> VegaIcons.Zap
-        else -> VegaIcons.Power
+        OrbVisualState.PROBING, OrbVisualState.CONNECTING, OrbVisualState.VERIFYING -> VegaIcons.Zap
+        OrbVisualState.IDLE -> VegaIcons.Power
     }
 
     Box(
@@ -624,12 +1469,18 @@ fun SmartConnectOrb(
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
+                translationX = errorShakeX
             }
+            .vegaPressScale(targetScale = 0.955f, interactionSource = interaction)
             .clip(CircleShape)
             .semantics {
                 contentDescription = "$statusLabel. $actionHint"
             }
-            .clickable(role = Role.Button) {
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                role = Role.Button,
+            ) {
                 haptics.performHapticFeedback(
                     if (visualState == OrbVisualState.ERROR) HapticFeedbackType.LongPress else HapticFeedbackType.TextHandleMove,
                 )
@@ -644,7 +1495,7 @@ fun SmartConnectOrb(
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(
-                        accentColor.copy(alpha = if (visualState == OrbVisualState.IDLE) 0.14f else 0.30f * breath),
+                        accentColor.copy(alpha = if (visualState == OrbVisualState.IDLE) 0.14f else 0.34f * breath),
                         Color.Transparent,
                     ),
                     center = center,
@@ -653,6 +1504,16 @@ fun SmartConnectOrb(
                 radius = radius,
                 center = center,
             )
+
+            // Optional API 33+ AGSL RuntimeShader emerald ring accent
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                animateActive &&
+                (visualState == OrbVisualState.CONNECTED || visualState == OrbVisualState.VERIFYING || visualState == OrbVisualState.CONNECTING)
+            ) {
+                createOrbShaderBrush(accentColor, sweepAngle / 60f, this.size)?.let { shaderBrush ->
+                    drawCircle(brush = shaderBrush, radius = radius * 0.96f, center = center)
+                }
+            }
 
             drawCircle(
                 brush = Brush.verticalGradient(
@@ -677,10 +1538,13 @@ fun SmartConnectOrb(
                 val arcSize = Size(arcRadius * 2f, arcRadius * 2f)
                 val topLeft = Offset(center.x - arcRadius, center.y - arcRadius)
                 val arcLen = when (visualState) {
-                    OrbVisualState.CONNECTED -> 295f
-                    OrbVisualState.PROBING, OrbVisualState.CONNECTING -> 135f
+                    OrbVisualState.CONNECTED -> 305f
+                    OrbVisualState.VERIFYING -> 215f
+                    OrbVisualState.CONNECTING -> 145f
+                    OrbVisualState.PROBING -> 125f
+                    OrbVisualState.RECONNECTING -> 160f
                     OrbVisualState.ERROR -> 95f
-                    else -> 68f
+                    OrbVisualState.IDLE -> 68f
                 }
                 drawArc(
                     brush = Brush.sweepGradient(
@@ -696,8 +1560,24 @@ fun SmartConnectOrb(
                 )
             }
 
+            // Counter-rotating inner dual-ring lock strictly in VERIFYING state
+            if (visualState == OrbVisualState.VERIFYING) {
+                rotate(degrees = -sweepAngle * 1.4f, pivot = center) {
+                    val innerR = radius * 0.68f
+                    drawArc(
+                        color = VegaColors.CyanAccent.copy(alpha = 0.75f),
+                        startAngle = 0f,
+                        sweepAngle = 110f,
+                        useCenter = false,
+                        topLeft = Offset(center.x - innerR, center.y - innerR),
+                        size = Size(innerR * 2f, innerR * 2f),
+                        style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round),
+                    )
+                }
+            }
+
             drawCircle(
-                color = accentColor.copy(alpha = if (visualState == OrbVisualState.CONNECTED) 0.72f else 0.30f),
+                color = accentColor.copy(alpha = if (visualState == OrbVisualState.CONNECTED) 0.76f else 0.30f),
                 radius = radius * 0.72f,
                 center = center,
                 style = Stroke(width = 1.dp.toPx()),
@@ -709,12 +1589,17 @@ fun SmartConnectOrb(
             verticalArrangement = Arrangement.Center,
             modifier = Modifier.padding(horizontal = 20.dp),
         ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = if (visualState == OrbVisualState.IDLE) MaterialTheme.colorScheme.onSurface else accentColor,
-                modifier = Modifier.size(38.dp),
-            )
+            AnimatedContent(
+                targetState = icon,
+                label = "orbIcon",
+            ) { ic ->
+                Icon(
+                    imageVector = ic,
+                    contentDescription = null,
+                    tint = if (visualState == OrbVisualState.IDLE) MaterialTheme.colorScheme.onSurface else accentColor,
+                    modifier = Modifier.size(38.dp),
+                )
+            }
             Text(
                 text = statusLabel,
                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
