@@ -77,8 +77,6 @@ class VegaInstrumentedTests {
                     customDns = null,
                     mtu = null,
                     warningsJson = "[]",
-                    mtProtoSecretType = null,
-                    mtProtoDisplaySecret = null,
                     lastLatencyMs = (i % 300) + 10,
                     lastJitterMs = 4,
                     lastLossPercent = 0f,
@@ -142,5 +140,19 @@ class VegaInstrumentedTests {
         }
         assertEquals("Parent must not recompose when telemetry ticks", before, parentRecompositions.intValue)
         composeRule.onNodeWithText("10.0M/s", substring = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun mainActivity_coldStartAndFiveSecondStability_zeroCrash() {
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        val recorder = com.vegavpn.core.diagnostics.OfflineCrashRecorder(ctx)
+        recorder.clearLastCrashLog()
+        val scenario = androidx.test.core.app.ActivityScenario.launch(MainActivity::class.java)
+        try {
+            Thread.sleep(4500L)
+            assertEquals("Expected zero offline crash report after cold start", false, recorder.hasLastCrashLog())
+        } finally {
+            scenario.close()
+        }
     }
 }

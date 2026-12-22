@@ -5,11 +5,10 @@
 **SDK Targets:** `minSdk = 26` (Android 8.0) · `compileSdk = 36` · `targetSdk = 36` (Android 16)  
 **Target ABIs:** `arm64-v8a`, `armeabi-v7a`, `x86_64` (`x86` excluded from release)
 
-## Three Strictly Separated Networking Modes
+## Two Strictly Separated Networking Modes
 
 1. **Device-Wide VPN Tunnel** (`VegaVpnService`, Layer-3 TUN): `sing-box`, `Xray-core` (slim + `hev-socks5-tunnel`), `OpenVPN 3 Core`, `WireGuard`, `AmneziaWG`, `Arman VPN` (Go core + `hev-socks5-tunnel`).
 2. **Per-App Split-Tunnel Routing:** Android `VpnService.Builder` allowlist/denylist + LAN bypass (`excludeRoute` on API 33+, CIDR complement on API 26–32) + `sing-box` routing rules.
-3. **Application-Specific Proxy:** `MTProto` strictly for Telegram (`tg://proxy` / `https://t.me/proxy`) — never routed through `VpnService` and never scored as a device-wide VPN.
 
 ## Single `VpnService` Ownership, On-Demand Engine Isolation & Mutual Exclusion
 
@@ -19,7 +18,6 @@ Android permits only one active `VpnService` per user profile. `VegaVpnService` 
 - **On-demand isolated child processes (`nativeLibraryDir` -> loopback SOCKS5 -> `hev-socks5-tunnel`):** `Xray-core` (`libxray_bin.so`) and `Arman VPN` Go `core/` (`libarman_bin.so`). Stopping the tunnel terminates the child process (`destroy()` / `destroyForcibly()`) and returns 100% of native RAM immediately.
 - **Unified WireGuard + AmneziaWG:** Single `amneziawg-go` binary (`libawg-go.so`) serving both standard WireGuard `.conf` and obfuscated AmneziaWG 1.x/2.x/3.1+ configs (no duplicate `wireguard-go`, no `GoBackend$VpnService`).
 - **OpenVPN 3 Core:** `release/3.11.8` (`e54eb66` clean `MPL-2.0` headers) compiled via NDK 28.2 CMake (`libvega_openvpn3.so`).
-- **MTProto:** Pure Kotlin (0 native binary), strictly App-Specific for Telegram.
 
 ## Scientific Rust Evaluation Decision Record
 
@@ -40,9 +38,9 @@ Idle -> PreparingPermission -> Probing -> Connecting(engineId, serverId)
 
 Switching from Engine A to Engine B strictly awaits Engine A teardown, `tunFd` closure, and resource release before Engine B starts.
 
-## Multi-Module Gradle Graph (29 Modules)
+## Multi-Module Gradle Graph (27 Modules)
 
-- `:app` — `VegaApp` (`StrictMode` in debug, lazy native init, Hilt multibindings for all 7 engines), `MainActivity` (edge-to-edge, adaptive Navigation Bar / Rail, runtime EN/FA locale switching).
+- `:app` — `VegaApp` (`StrictMode` in debug, lazy native init, Hilt multibindings for all device-wide VPN engines), `MainActivity` (edge-to-edge, adaptive Navigation Bar / Rail, runtime EN/FA locale switching).
 - `:core:model` — `@Immutable` domain models, `EngineId`, `CapabilityFlag`, `TrafficSnapshot`, `UserSettings`, `SmartConnectProfileType`.
 - `:core:designsystem` — Obsidian & Emerald theme tokens, local bundled `Inter` / `Vazirmatn` / `JetBrains Mono` (`tnum`), draw-phase GPU `SmartConnectOrb`, `TitaniumCard`, `LtrIsolated`.
 - `:core:crypto` — Hardware-backed Android Keystore + Google Tink `AES256_GCM` (`TinkKeystoreCipher`), `VaultPayloadCodec` with AAD binding, `VegaBackupCrypto` (PBKDF2-HMAC-SHA256 + AES-GCM for `.vegabak`).
@@ -54,7 +52,7 @@ Switching from Engine A to Engine B strictly awaits Engine A teardown, `tunFd` c
 - `:core:vpn` — `VegaVpnService`, `ConnectionOrchestrator`, `LanRouteCalculator`, `VegaBootReceiver`.
 - `:engine:api` — Unified `VpnEngine`, `TunInterfaceProvider`, `SocketProtector`.
 - `:engine:tunbridge` — `heiher/hev-socks5-tunnel` 2.21.0 (16 KB aligned `.so`).
-- `:engine:singbox`, `:engine:xray`, `:engine:openvpn`, `:engine:wireguard`, `:engine:amneziawg`, `:engine:arman`, `:engine:mtproto`.
+- `:engine:singbox`, `:engine:xray`, `:engine:openvpn`, `:engine:amneziawg`, `:engine:arman`.
 - `:feature:dashboard`, `:feature:servers`, `:feature:engines`, `:feature:importer`, `:feature:subscriptions`, `:feature:vault`, `:feature:smartconnect`, `:feature:stats`, `:feature:diagnostics`, `:feature:settings`.
 - `:benchmark` — Macrobenchmark cold-startup template.
 

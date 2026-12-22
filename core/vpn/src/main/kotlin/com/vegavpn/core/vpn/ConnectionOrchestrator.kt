@@ -28,6 +28,7 @@ import com.vegavpn.engine.api.TunInterfaceProvider
 import com.vegavpn.engine.api.VpnEngine
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -63,7 +64,10 @@ class ConnectionOrchestrator @Inject constructor(
     private val logBuffer: VegaLogBuffer,
     private val engines: Map<EngineId, @JvmSuppressWildcards VpnEngine>,
 ) {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val exceptionHandler = CoroutineExceptionHandler { _, throwable ->
+        logBuffer.e(TAG, "Uncaught orchestrator coroutine error", throwable)
+    }
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default + exceptionHandler)
     private val mutex = Mutex()
 
     private val _connectionState = MutableStateFlow<ConnectionState>(ConnectionState.Idle)
@@ -177,15 +181,6 @@ class ConnectionOrchestrator @Inject constructor(
     suspend fun connectServer(serverId: String): Result<ActiveSessionInfo> = mutex.withLock {
         val profile = repos.getServer(serverId)
             ?: return@withLock Result.failure(IllegalArgumentException("Server not found"))
-        if (!profile.isDeviceWideVpn) {
-            val err = VegaError(
-                ErrorCode.UNSUPPORTED_OPTION,
-                "MTProto is an App-Specific Proxy for Telegram only. Open it from the Telegram tab.",
-                engineId = EngineId.MTPROTO,
-            )
-            _connectionState.value = ConnectionState.Error(err)
-            return@withLock Result.failure(IllegalStateException(err.message))
-        }
         if (VpnService.prepare(context) != null) {
             val err = VegaError(ErrorCode.VPN_PERMISSION_DENIED, "VPN permission is required before connecting.")
             _connectionState.value = ConnectionState.Error(err)

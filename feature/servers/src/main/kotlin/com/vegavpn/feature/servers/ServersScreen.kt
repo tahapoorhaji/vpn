@@ -1,7 +1,5 @@
 package com.vegavpn.feature.servers
 
-import android.content.Intent
-import android.net.Uri
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionScope
@@ -26,15 +24,12 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -43,11 +38,9 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
-import com.dokar.sonner.ToastType
 import com.vegavpn.core.database.VegaRepositories
 import com.vegavpn.core.designsystem.EngineBadge
 import com.vegavpn.core.designsystem.LocalVegaColors
-import com.vegavpn.core.designsystem.LocalVegaToaster
 import com.vegavpn.core.designsystem.LtrIsolated
 import com.vegavpn.core.designsystem.MonoMetricText
 import com.vegavpn.core.designsystem.R as DsR
@@ -61,20 +54,16 @@ import com.vegavpn.core.designsystem.VegaIcons
 import com.vegavpn.core.designsystem.VegaScreenScaffold
 import com.vegavpn.core.designsystem.VegaSearchBar
 import com.vegavpn.core.designsystem.VegaSectionHeader
-import com.vegavpn.core.designsystem.VegaStateBanner
-import com.vegavpn.core.designsystem.VegaTabBar
 import com.vegavpn.core.designsystem.VegaTextButton
 import com.vegavpn.core.designsystem.VegaTokens
 import com.vegavpn.core.designsystem.VerificationStateBadge
-import com.vegavpn.core.designsystem.copyTextToClipboard
-import com.vegavpn.core.designsystem.showVegaToast
 import com.vegavpn.core.model.CapabilityFlag
 import com.vegavpn.core.model.ConnectionState
 import com.vegavpn.core.model.EngineId
+import com.vegavpn.core.model.NormalizedServerProfile
 import com.vegavpn.core.model.ServerListItem
 import com.vegavpn.core.model.ServerVerificationState
 import com.vegavpn.core.vpn.ConnectionOrchestrator
-import com.vegavpn.engine.mtproto.MtProtoParser
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
@@ -100,7 +89,6 @@ data class ServersUiState(
     val selectedEngineFilter: EngineId? = null,
     val sortMode: ServerSortMode = ServerSortMode.LATENCY,
     val vpnServers: ImmutableList<ServerListItem> = persistentListOf(),
-    val mtProtoProxies: ImmutableList<ServerListItem> = persistentListOf(),
 )
 
 @HiltViewModel
@@ -119,17 +107,15 @@ class ServersViewModel @Inject constructor(
             FilterParams(q, fav, eng, sort)
         },
         searchQuery.flatMapLatest { q -> repos.searchVpnServersFts(q) },
-        repos.observeMtProtoProxies(),
         orchestrator.connectionState,
-    ) { fp, vpnList, mtpList, conn ->
+    ) { fp, vpnList, conn ->
         val activeId = (conn as? ConnectionState.Connected)?.session?.serverId
-        val needle = fp.query.trim().lowercase()
         val filteredVpn = vpnList
             .filter { p -> (!fp.favoritesOnly || p.isFavorite) && (fp.engine == null || p.engineId == fp.engine) }
             .let { list ->
                 when (fp.sort) {
                     ServerSortMode.LATENCY -> list.sortedWith(
-                        compareByDescending<com.vegavpn.core.model.NormalizedServerProfile> { it.isFavorite }
+                        compareByDescending<NormalizedServerProfile> { it.isFavorite }
                             .thenBy { it.favoriteOrder }
                             .thenBy { it.lastLatencyMs ?: Int.MAX_VALUE },
                     )
@@ -137,9 +123,6 @@ class ServersViewModel @Inject constructor(
                     ServerSortMode.RELIABILITY -> list.sortedByDescending { it.reliabilityScore }
                 }
             }
-        val filteredMtp = mtpList.filter { p ->
-            (!fp.favoritesOnly || p.isFavorite) && (needle.isEmpty() || p.name.lowercase().contains(needle) || p.host.lowercase().contains(needle))
-        }
         ServersUiState(
             query = fp.query,
             favoritesOnly = fp.favoritesOnly,
@@ -167,28 +150,6 @@ class ServersViewModel @Inject constructor(
                     verificationState = p.verificationState,
                 )
             }.toImmutableList(),
-            mtProtoProxies = filteredMtp.map { p ->
-                ServerListItem(
-                    id = p.id,
-                    name = p.name,
-                    host = p.host,
-                    port = p.port,
-                    engineId = p.engineId,
-                    protocolLabel = p.protocol.label,
-                    transportLabel = p.transport.label,
-                    securityLabel = p.security.label,
-                    countryCode = p.countryCode,
-                    isFavorite = p.isFavorite,
-                    isActive = false,
-                    isMissingCredentials = false,
-                    isRestrictedPorts = false,
-                    lastLatencyMs = p.lastLatencyMs,
-                    reliabilityScore = p.reliabilityScore,
-                    warningCount = 0,
-                    tags = p.tags.toImmutableList(),
-                    verificationState = p.verificationState,
-                )
-            }.toImmutableList(),
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ServersUiState())
 
@@ -209,7 +170,6 @@ class ServersViewModel @Inject constructor(
     fun connect(id: String, requestVpnPermission: (() -> Unit) -> Unit) {
         requestVpnPermission { viewModelScope.launch { orchestrator.connectServer(id) } }
     }
-    suspend fun getRawConfig(id: String): String? = repos.getServerRawConfig(id)
 }
 
 @OptIn(ExperimentalSharedTransitionApi::class)
@@ -224,12 +184,7 @@ fun ServersScreen(
     viewModel: ServersViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
-    var selectedTab by remember { mutableIntStateOf(0) }
-    val context = LocalContext.current
     val haptics = LocalHapticFeedback.current
-    val toaster = LocalVegaToaster.current
-    val scope = rememberCoroutineScope()
-    val copiedMsg = stringResource(DsR.string.toast_copied)
 
     var localVpnList by remember(state.vpnServers) { mutableStateOf(state.vpnServers.toList()) }
     val lazyListState = rememberLazyListState()
@@ -262,7 +217,7 @@ fun ServersScreen(
         ) {
             Spacer(Modifier.height(10.dp))
             VegaSectionHeader(
-                title = stringResource(DsR.string.nav_servers),
+                title = stringResource(DsR.string.servers_tab_vpn, state.vpnServers.size),
                 icon = VegaIcons.Server,
                 trailing = {
                     VegaTextButton(
@@ -279,183 +234,102 @@ fun ServersScreen(
                 placeholder = stringResource(DsR.string.servers_search_hint),
             )
             Spacer(Modifier.height(8.dp))
-            VegaTabBar(
-                tabs = listOf(
-                    stringResource(DsR.string.servers_tab_vpn, state.vpnServers.size),
-                    stringResource(DsR.string.servers_tab_mtproto, state.mtProtoProxies.size),
-                ),
-                selectedIndex = selectedTab,
-                onSelect = { selectedTab = it },
-            )
-            Spacer(Modifier.height(8.dp))
-
-            if (selectedTab == 0) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                VegaFilterChip(
+                    label = stringResource(DsR.string.servers_filter_all),
+                    selected = !state.favoritesOnly && state.selectedEngineFilter == null,
+                    onClick = {
+                        if (state.favoritesOnly) viewModel.toggleFavoritesFilter()
+                        viewModel.setEngineFilter(null)
+                    },
+                )
+                VegaFilterChip(
+                    label = stringResource(DsR.string.servers_filter_favorites),
+                    selected = state.favoritesOnly,
+                    icon = VegaIcons.Heart,
+                    onClick = viewModel::toggleFavoritesFilter,
+                )
+                VegaFilterChip(
+                    label = stringResource(DsR.string.servers_sort_latency),
+                    selected = state.sortMode == ServerSortMode.LATENCY,
+                    onClick = { viewModel.setSortMode(ServerSortMode.LATENCY) },
+                )
+                VegaFilterChip(
+                    label = stringResource(DsR.string.servers_sort_name),
+                    selected = state.sortMode == ServerSortMode.NAME,
+                    onClick = { viewModel.setSortMode(ServerSortMode.NAME) },
+                )
+                VegaFilterChip(
+                    label = stringResource(DsR.string.servers_sort_reliability),
+                    selected = state.sortMode == ServerSortMode.RELIABILITY,
+                    onClick = { viewModel.setSortMode(ServerSortMode.RELIABILITY) },
+                )
+                EngineId.entries.filter { it.isDeviceWideVpn }.forEach { eng ->
                     VegaFilterChip(
-                        label = stringResource(DsR.string.servers_filter_all),
-                        selected = !state.favoritesOnly && state.selectedEngineFilter == null,
-                        onClick = {
-                            if (state.favoritesOnly) viewModel.toggleFavoritesFilter()
-                            viewModel.setEngineFilter(null)
+                        label = eng.shortLabel,
+                        selected = state.selectedEngineFilter == eng,
+                        onClick = { viewModel.setEngineFilter(eng) },
+                    )
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+
+            if (localVpnList.isEmpty()) {
+                VegaEmptyState(
+                    icon = VegaIcons.Server,
+                    title = stringResource(DsR.string.no_servers_title),
+                    description = stringResource(
+                        if (state.query.isNotBlank() || state.favoritesOnly || state.selectedEngineFilter != null) {
+                            DsR.string.servers_empty_filtered
+                        } else {
+                            DsR.string.no_servers_yet
                         },
-                    )
-                    VegaFilterChip(
-                        label = stringResource(DsR.string.servers_filter_favorites),
-                        selected = state.favoritesOnly,
-                        icon = VegaIcons.Heart,
-                        onClick = viewModel::toggleFavoritesFilter,
-                    )
-                    VegaFilterChip(
-                        label = stringResource(DsR.string.servers_sort_latency),
-                        selected = state.sortMode == ServerSortMode.LATENCY,
-                        onClick = { viewModel.setSortMode(ServerSortMode.LATENCY) },
-                    )
-                    VegaFilterChip(
-                        label = stringResource(DsR.string.servers_sort_name),
-                        selected = state.sortMode == ServerSortMode.NAME,
-                        onClick = { viewModel.setSortMode(ServerSortMode.NAME) },
-                    )
-                    VegaFilterChip(
-                        label = stringResource(DsR.string.servers_sort_reliability),
-                        selected = state.sortMode == ServerSortMode.RELIABILITY,
-                        onClick = { viewModel.setSortMode(ServerSortMode.RELIABILITY) },
-                    )
-                    EngineId.entries.filter { it.isDeviceWideVpn }.forEach { eng ->
-                        VegaFilterChip(
-                            label = eng.shortLabel,
-                            selected = state.selectedEngineFilter == eng,
-                            onClick = { viewModel.setEngineFilter(eng) },
-                        )
-                    }
-                }
-                Spacer(Modifier.height(8.dp))
-
-                if (localVpnList.isEmpty()) {
-                    VegaEmptyState(
-                        icon = VegaIcons.Server,
-                        title = stringResource(DsR.string.no_servers_title),
-                        description = stringResource(
-                            if (state.query.isNotBlank() || state.favoritesOnly || state.selectedEngineFilter != null) {
-                                DsR.string.servers_empty_filtered
-                            } else {
-                                DsR.string.no_servers_yet
-                            },
-                        ),
-                        actionLabel = stringResource(DsR.string.quick_import),
-                        onAction = onNavigateImport,
-                    )
-                } else {
-                    LazyColumn(
-                        state = lazyListState,
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.fillMaxSize(),
-                    ) {
-                        items(
-                            items = localVpnList,
-                            key = { it.id },
-                            contentType = { it.engineId },
-                        ) { item ->
-                            ReorderableItem(reorderState, key = item.id) { isDragging ->
-                                val sharedMod = if (sharedTransitionScope != null && animatedVisibilityScope != null) {
-                                    with(sharedTransitionScope) {
-                                        Modifier
-                                            .fillMaxWidth()
-                                            .sharedElement(
-                                                rememberSharedContentState(key = "server-card-${item.id}"),
-                                                animatedVisibilityScope = animatedVisibilityScope,
-                                            )
-                                    }
-                                } else {
-                                    Modifier.fillMaxWidth()
-                                }
-                                ServerRowCard(
-                                    item = item,
-                                    isDragging = isDragging,
-                                    dragHandleModifier = if (item.isFavorite) Modifier.draggableHandle() else null,
-                                    modifier = sharedMod,
-                                    onDetails = { onOpenDetails(item.id) },
-                                    onConnect = { viewModel.connect(item.id, onRequestVpnPermission) },
-                                    onFavorite = { viewModel.toggleFavorite(item.id, item.isFavorite) },
-                                    onDelete = { viewModel.delete(item.id) },
-                                )
-                            }
-                        }
-                        item(key = "bottom_spacer") { Spacer(Modifier.height(88.dp)) }
-                    }
-                }
+                    ),
+                    actionLabel = stringResource(DsR.string.quick_import),
+                    onAction = onNavigateImport,
+                )
             } else {
-                Column(modifier = Modifier.fillMaxSize()) {
-                    VegaStateBanner(
-                        message = stringResource(DsR.string.mtproto_badge_warning),
-                        isError = false,
-                        isWarning = true,
-                    )
-                    Spacer(Modifier.height(10.dp))
-                    if (state.mtProtoProxies.isEmpty()) {
-                        VegaEmptyState(
-                            icon = VegaIcons.Send,
-                            title = stringResource(DsR.string.mtproto_empty_title),
-                            description = stringResource(DsR.string.mtproto_empty_desc),
-                            actionLabel = stringResource(DsR.string.quick_import),
-                            onAction = onNavigateImport,
-                        )
-                    } else {
-                        LazyColumn(
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier.fillMaxSize(),
-                        ) {
-                            items(
-                                items = state.mtProtoProxies,
-                                key = { it.id },
-                                contentType = { it.engineId },
-                            ) { item ->
-                                TitaniumCard(modifier = Modifier.fillMaxWidth()) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(item.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                            LtrIsolated {
-                                                Text(
-                                                    "${item.host}:${item.port} · ${item.transportLabel}",
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = LocalVegaColors.current.textMuted,
-                                                )
-                                            }
-                                        }
-                                        VegaIconButton(
-                                            icon = VegaIcons.Send,
-                                            contentDescription = stringResource(DsR.string.mtproto_open_telegram),
-                                            tint = VegaColors.CyanAccent,
-                                            onClick = {
-                                                scope.launch {
-                                                    val raw = viewModel.getRawConfig(item.id) ?: return@launch
-                                                    val link = if (raw.startsWith("tg://", true)) raw else MtProtoParser.buildTelegramDeepLink(item.host, item.port, "")
-                                                    copyTextToClipboard(context, "mtproto", link)
-                                                    toaster?.showVegaToast(copiedMsg, ToastType.Success)
-                                                    runCatching {
-                                                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(link)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                                                    }
-                                                }
-                                            },
+                LazyColumn(
+                    state = lazyListState,
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxSize(),
+                ) {
+                    items(
+                        items = localVpnList,
+                        key = { it.id },
+                        contentType = { it.engineId },
+                    ) { item ->
+                        ReorderableItem(reorderState, key = item.id) { isDragging ->
+                            val sharedMod = if (sharedTransitionScope != null && animatedVisibilityScope != null) {
+                                with(sharedTransitionScope) {
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .sharedElement(
+                                            rememberSharedContentState(key = "server-card-${item.id}"),
+                                            animatedVisibilityScope = animatedVisibilityScope,
                                         )
-                                        VegaIconButton(
-                                            icon = VegaIcons.Trash,
-                                            contentDescription = stringResource(DsR.string.action_delete),
-                                            onClick = { viewModel.delete(item.id) },
-                                        )
-                                    }
                                 }
+                            } else {
+                                Modifier.fillMaxWidth()
                             }
+                            ServerRowCard(
+                                item = item,
+                                isDragging = isDragging,
+                                dragHandleModifier = if (item.isFavorite) Modifier.draggableHandle() else null,
+                                modifier = sharedMod,
+                                onDetails = { onOpenDetails(item.id) },
+                                onConnect = { viewModel.connect(item.id, onRequestVpnPermission) },
+                                onFavorite = { viewModel.toggleFavorite(item.id, item.isFavorite) },
+                                onDelete = { viewModel.delete(item.id) },
+                            )
                         }
                     }
+                    item(key = "bottom_spacer") { Spacer(Modifier.height(88.dp)) }
                 }
             }
         }
@@ -485,8 +359,9 @@ private fun ServerRowCard(
     TitaniumCard(
         modifier = modifier,
         elevated = isDragging,
+        hero = item.isActive,
         accentBorder = when {
-            isDragging -> VegaColors.EmeraldGlow
+            isDragging -> ext.goldChampagne
             item.isActive -> VegaColors.EmeraldPulse
             else -> null
         },
@@ -500,7 +375,7 @@ private fun ServerRowCard(
                 Icon(
                     VegaIcons.GripVertical,
                     contentDescription = null,
-                    tint = ext.textMuted,
+                    tint = ext.goldMuted,
                     modifier = dragHandleModifier
                         .size(20.dp)
                         .padding(end = 2.dp),
@@ -538,7 +413,7 @@ private fun ServerRowCard(
             VegaIconButton(
                 icon = VegaIcons.Heart,
                 contentDescription = stringResource(DsR.string.action_favorite),
-                tint = if (item.isFavorite) VegaColors.CrimsonAlert else ext.textMuted,
+                tint = if (item.isFavorite) ext.gold else ext.textMuted,
                 onClick = onFavorite,
                 size = 34.dp,
             )

@@ -1,14 +1,15 @@
 package com.vegavpn.android
 
 import android.app.Application
+import android.content.Context
 import android.os.StrictMode
+import android.util.Log
 import com.vegavpn.core.diagnostics.OfflineCrashRecorder
 import com.vegavpn.core.diagnostics.VegaLogBuffer
 import com.vegavpn.core.model.EngineId
 import com.vegavpn.engine.amneziawg.AmneziaWgEngine
 import com.vegavpn.engine.api.VpnEngine
 import com.vegavpn.engine.arman.ArmanVpnEngine
-import com.vegavpn.engine.mtproto.MtProtoEngine
 import com.vegavpn.engine.openvpn.OpenVpn3Engine
 import com.vegavpn.engine.singbox.SingBoxEngine
 import com.vegavpn.engine.xray.XrayEngine
@@ -20,15 +21,21 @@ import dagger.hilt.android.HiltAndroidApp
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
 import dagger.multibindings.IntoMap
-import android.content.Context
 import javax.inject.Singleton
 
 @HiltAndroidApp
 class VegaApp : Application() {
     override fun onCreate() {
         super.onCreate()
-        // Install local-only redacted crash recorder (zero Firebase/telemetry)
+        // 1. Install synchronous local-only redacted crash recorder FIRST (zero telemetry)
         OfflineCrashRecorder(this).installUncaughtHandler()
+
+        // 2. Safely preload SQLCipher BEFORE any Hilt singleton opens VegaDatabase
+        runCatching {
+            System.loadLibrary("sqlcipher")
+        }.onFailure { err ->
+            Log.e("VegaApp", "SQLCipher native preload failed: ${err.message}", err)
+        }
 
         if (BuildConfig.DEBUG) {
             StrictMode.setThreadPolicy(
@@ -47,8 +54,8 @@ class VegaApp : Application() {
                     .build(),
             )
         }
-        // Zero heavy native library initialization in Application.onCreate().
-        // All engines remain 0% CPU / 0 resident child processes until requested.
+        // Zero heavy VPN engine initialization in Application.onCreate().
+        // All 5 native VPN engines remain 0% CPU / 0 resident child processes until requested.
     }
 }
 
@@ -89,7 +96,4 @@ object AppEnginesModule {
 
     @Provides @IntoMap @EngineKey(EngineId.ARMAN_VPN) @Singleton
     fun provideArman(): VpnEngine = ArmanVpnEngine()
-
-    @Provides @IntoMap @EngineKey(EngineId.MTPROTO) @Singleton
-    fun provideMtProto(): VpnEngine = MtProtoEngine()
 }

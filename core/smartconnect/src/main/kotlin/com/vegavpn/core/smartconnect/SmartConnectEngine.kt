@@ -50,11 +50,7 @@ class SmartConnectEngine @Inject constructor(
 
         // Stage 1: Local pre-filter (<5ms)
         onProgress("Filtering", 0, 0)
-        val allCandidates = if (profileType.includesMtProto) {
-            repos.getEligibleVpnServers()
-        } else {
-            repos.getEligibleVpnServers().filter { it.engineId.isDeviceWideVpn }
-        }
+        val allCandidates = repos.getEligibleVpnServers().filter { it.engineId.isDeviceWideVpn }
         val eligible = allCandidates.filter {
             SmartConnectScorer.isEligible(it, profileType, customFilter)
         }

@@ -27,9 +27,6 @@ object SecretRedactor {
     private val proxyUriRegex = Regex(
         """(?i)\b(vless|vmess|trojan|ss|ssr|hy2|hysteria2|tuic|anytls|socks5?|http|https)://[^\s'"<>]+""",
     )
-    private val tgProxyRegex = Regex(
-        """(?i)(?:tg://proxy\?|https?://t\.me/proxy\?)[^\s'"<>]+""",
-    )
     private val base64KeyRegex = Regex(
         """(?i)(PrivateKey|PresharedKey|HeaderProtectionKey)\s*=\s*[A-Za-z0-9+/=]{20,}""",
     )
@@ -41,15 +38,6 @@ object SecretRedactor {
         out = pemGenericKeyBlockRegex.replace(out, "[REDACTED_KEY_BLOCK]")
         out = base64KeyRegex.replace(out) { "${it.groupValues[1]}=[REDACTED]" }
         out = bearerRegex.replace(out) { "${it.groupValues[1]}[REDACTED]" }
-        out = tgProxyRegex.replace(out) { match ->
-            val v = match.value
-            val secretIdx = v.indexOf("secret=", ignoreCase = true)
-            if (secretIdx >= 0) {
-                v.substring(0, secretIdx) + "secret=[REDACTED]"
-            } else {
-                v
-            }
-        }
         out = proxyUriRegex.replace(out) { match ->
             redactUri(match.value)
         }

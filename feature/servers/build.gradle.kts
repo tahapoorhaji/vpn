@@ -23,7 +23,6 @@ dependencies {
     api(project(":core:designsystem"))
     api(project(":core:database"))
     api(project(":core:vpn"))
-    api(project(":engine:mtproto"))
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation(libs.androidx.hilt.navigation.compose)

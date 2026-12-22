@@ -1,20 +1,69 @@
-# R8 Full Mode keep rules for VEGA VPN JNI, Serialization, Room, SQLCipher & Tink
--keepattributes *Annotation*,Signature,InnerClasses,EnclosingMethod
+# =====================================================================
+# R8 Full Mode Production Keep Rules — VEGA VPN (Kotlin 2.3 + Hilt + Tink + SQLCipher + Room)
+# =====================================================================
+-keepattributes Signature,InnerClasses,EnclosingMethod,RuntimeVisibleAnnotations,AnnotationDefault,Exceptions,*Annotation*
+
+# Kotlin Serialization (compile-time generated serializers & companions)
 -keep class kotlinx.serialization.** { *; }
 -keepclassmembers class * {
     @kotlinx.serialization.SerialName <fields>;
+    static ** Companion;
+}
+-keep,includedescriptorclasses class com.vegavpn.core.model.**$$serializer { *; }
+-keepclassmembers class com.vegavpn.core.model.** {
+    *** Companion;
 }
 -keep class com.vegavpn.core.model.** { *; }
+
+# Google Tink & Shaded Protobuf (CRITICAL: prevents Release startup crash on Keystore/AEAD)
+-keep class com.google.crypto.tink.** { *; }
+-keep class com.google.crypto.tink.shaded.protobuf.** { *; }
+-keepclassmembers class * extends com.google.crypto.tink.shaded.protobuf.GeneratedMessageLite { *; }
+-keep class com.google.crypto.tink.integration.android.** { *; }
+
+# SQLCipher & Room Database (CRITICAL: prevents Release DB open / migration / DAO crash)
+-keep class net.zetetic.** { *; }
+-keep class net.sqlcipher.** { *; }
+-keep class androidx.room.** { *; }
+-keep class * extends androidx.room.RoomDatabase { *; }
+-keep @androidx.room.Entity class * { *; }
+-keep @androidx.room.Dao interface * { *; }
+-keep class **_Impl { *; }
+-keep class com.vegavpn.core.database.** { *; }
+
+# Hilt / Dagger / ViewModels / SavedState
+-keep class dagger.hilt.** { *; }
+-keep class javax.inject.** { *; }
+-keep @dagger.hilt.android.lifecycle.HiltViewModel class * { *; }
+-keep class * extends androidx.lifecycle.ViewModel {
+    <init>(...);
+}
+-keep class * extends androidx.lifecycle.AndroidViewModel {
+    <init>(...);
+}
+
+# DataStore, OkHttp, SnakeYAML, AboutLibraries, Vico, Compose Unstyled, Shimmer, Sonner, Reorderable, Squircle
+-keep class androidx.datastore.** { *; }
+-keep class it.krzeminski.snakeyaml.engine.** { *; }
+-keep class com.mikepenz.aboutlibraries.** { *; }
+-keep class com.patrykandpatrick.vico.** { *; }
+-keep class com.composeunstyled.** { *; }
+-keep class com.composables.core.** { *; }
+-keep class com.dokar.sonner.** { *; }
+-keep class com.valentinilk.shimmer.** { *; }
+-keep class sh.calvin.reorderable.** { *; }
+-keep class sv.lib.squircleshape.** { *; }
+
+# Native JNI Bridges (libbox, libawg-go, libvega_openvpn3, libhev-socks5-tunnel)
 -keep class com.vegavpn.engine.** { *; }
 -keep class hev.htproxy.TProxyService { *; }
--keep class it.krzeminski.snakeyaml.engine.** { *; }
--keep class net.zetetic.** { *; }
--keep class com.google.crypto.tink.** { *; }
 -keep class io.nekohasekai.libbox.** { *; }
 -keep class go.** { *; }
--keep class androidx.room.** { *; }
--keep class com.vegavpn.core.database.** { *; }
--keep class com.mikepenz.aboutlibraries.** { *; }
+
+# Keep Crash Recorder & Diagnostics intact
+-keep class com.vegavpn.core.diagnostics.** { *; }
+
+# Suppress optional platform/transitive warnings
 -dontwarn java.lang.management.**
 -dontwarn javax.naming.**
 -dontwarn android.crypto.hpke.**
@@ -30,3 +79,4 @@
 -dontwarn hev.htproxy.**
 -dontwarn it.krzeminski.snakeyaml.**
 -dontwarn okhttp3.**
+-dontwarn kotlin.Metadata

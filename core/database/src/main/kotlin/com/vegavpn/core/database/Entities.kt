@@ -38,8 +38,6 @@ data class ServerEntity(
     val customDns: String?,
     val mtu: Int?,
     val warningsJson: String,
-    val mtProtoSecretType: String?,
-    val mtProtoDisplaySecret: String?,
     val lastLatencyMs: Int?,
     val lastJitterMs: Int?,
     val lastLossPercent: Float?,

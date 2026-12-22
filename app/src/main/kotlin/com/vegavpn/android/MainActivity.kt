@@ -12,6 +12,17 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionLayout
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -22,30 +33,41 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.core.os.LocaleListCompat
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
@@ -64,14 +86,19 @@ import com.vegavpn.android.screens.ArmanAccountScreen
 import com.vegavpn.android.screens.ConnectionHistoryScreen
 import com.vegavpn.android.screens.OnboardingScreen
 import com.vegavpn.android.screens.ServerDetailsScreen
+import com.vegavpn.core.database.OnboardingGateState
 import com.vegavpn.core.database.SettingsRepository
 import com.vegavpn.core.designsystem.LocalVegaColors
+import com.vegavpn.core.designsystem.LocalVegaReducedMotion
 import com.vegavpn.core.designsystem.LocalVegaToaster
 import com.vegavpn.core.designsystem.R as DsR
 import com.vegavpn.core.designsystem.VegaColors
+import com.vegavpn.core.designsystem.VegaGroupedSection
 import com.vegavpn.core.designsystem.VegaIcons
-import com.vegavpn.core.designsystem.VegaListItem
+import com.vegavpn.core.designsystem.VegaInsetDivider
+import com.vegavpn.core.designsystem.VegaMotion
 import com.vegavpn.core.designsystem.VegaSectionHeader
+import com.vegavpn.core.designsystem.VegaShapes
 import com.vegavpn.core.designsystem.VegaTheme
 import com.vegavpn.core.designsystem.VegaToastHost
 import com.vegavpn.core.designsystem.VegaTokens
@@ -120,6 +147,7 @@ class MainActivity : AppCompatActivity() {
     @Inject lateinit var importManager: ImportAndSubscriptionManager
 
     private var pendingOnVpnGranted: (() -> Unit)? = null
+    private var onboardingGateState by mutableStateOf<OnboardingGateState>(OnboardingGateState.Loading)
 
     private val vpnPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult(),
@@ -131,8 +159,22 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        installSplashScreen()
+        val splashScreen = installSplashScreen()
         super.onCreate(savedInstanceState)
+
+        // Resolve onboarding gate synchronously in <2ms via SharedPreferences mirror
+        // so returning users NEVER see an OnboardingScreen flash on cold start.
+        if (settingsRepository.readOnboardingAcceptedFast()) {
+            onboardingGateState = OnboardingGateState.Completed
+        } else {
+            lifecycleScope.launch {
+                val completed = runCatching { settingsRepository.current().onboardingCompleted }.getOrDefault(false)
+                if (completed) settingsRepository.markOnboardingAcceptedFast()
+                onboardingGateState = if (completed) OnboardingGateState.Completed else OnboardingGateState.Required
+            }
+        }
+        splashScreen.setKeepOnScreenCondition { onboardingGateState is OnboardingGateState.Loading }
+
         enableEdgeToEdge()
         handleIncomingIntent(intent)
 
@@ -146,26 +188,36 @@ class MainActivity : AppCompatActivity() {
             VegaTheme(darkTheme = darkTheme, reducedMotionOverride = settings.reducedMotionOverride) {
                 val toaster = rememberVegaToasterState()
                 CompositionLocalProvider(LocalVegaToaster provides toaster) {
-                    Box(modifier = Modifier.fillMaxSize()) {
-                        if (!settings.onboardingCompleted) {
-                            OnboardingScreen(
-                                selectedLanguage = settings.language,
-                                onSelectLanguage = { lang ->
-                                    lifecycleScope.launch {
-                                        settingsRepository.update { it.copy(language = lang) }
-                                        AppCompatDelegate.setApplicationLocales(LocaleListCompat.forLanguageTags(lang.tag))
-                                    }
-                                },
-                                onFinish = {
-                                    lifecycleScope.launch {
-                                        settingsRepository.update { it.copy(onboardingCompleted = true) }
-                                    }
-                                },
-                            )
-                        } else {
-                            VegaRootScaffold(
-                                onRequestVpnPermission = { onGranted -> requestVpnPermission(onGranted) },
-                            )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(MaterialTheme.colorScheme.background),
+                    ) {
+                        when (onboardingGateState) {
+                            OnboardingGateState.Loading -> Unit
+                            OnboardingGateState.Required -> {
+                                OnboardingScreen(
+                                    selectedLanguage = settings.language,
+                                    onSelectLanguage = { lang ->
+                                        lifecycleScope.launch {
+                                            settingsRepository.update { it.copy(language = lang) }
+                                            AppCompatDelegate.setApplicationLocales(LocaleListCompat.forLanguageTags(lang.tag))
+                                        }
+                                    },
+                                    onFinish = {
+                                        settingsRepository.markOnboardingAcceptedFast()
+                                        onboardingGateState = OnboardingGateState.Completed
+                                        lifecycleScope.launch {
+                                            settingsRepository.update { it.copy(onboardingCompleted = true) }
+                                        }
+                                    },
+                                )
+                            }
+                            OnboardingGateState.Completed -> {
+                                VegaRootScaffold(
+                                    onRequestVpnPermission = { onGranted -> requestVpnPermission(onGranted) },
+                                )
+                            }
                         }
                         VegaToastHost(toaster = toaster)
                     }
@@ -250,7 +302,10 @@ private fun VegaRootScaffold(
     val backStack by navController.currentBackStackEntryAsState()
     val currentDest = backStack?.destination
     val isTablet = LocalConfiguration.current.screenWidthDp >= 600
+    val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val reducedMotion = LocalVegaReducedMotion.current
     val haptics = LocalHapticFeedback.current
+    val dir = if (isRtl) -1 else 1
 
     val tabs = listOf(
         NavTab(Routes.DASHBOARD, DsR.string.nav_dashboard, VegaIcons.Dashboard),
@@ -273,6 +328,22 @@ private fun VegaRootScaffold(
             NavHost(
                 navController = navController,
                 startDestination = Routes.DASHBOARD,
+                enterTransition = {
+                    if (reducedMotion) fadeIn(tween(0))
+                    else slideInHorizontally(tween(260)) { full -> (full / 6) * dir } + fadeIn(tween(220))
+                },
+                exitTransition = {
+                    if (reducedMotion) fadeOut(tween(0))
+                    else slideOutHorizontally(tween(240)) { full -> -(full / 10) * dir } + fadeOut(tween(180))
+                },
+                popEnterTransition = {
+                    if (reducedMotion) fadeIn(tween(0))
+                    else slideInHorizontally(tween(260)) { full -> -(full / 10) * dir } + fadeIn(tween(220))
+                },
+                popExitTransition = {
+                    if (reducedMotion) fadeOut(tween(0))
+                    else slideOutHorizontally(tween(240)) { full -> (full / 6) * dir } + fadeOut(tween(180))
+                },
             ) {
                 composable(Routes.DASHBOARD) {
                     DashboardScreen(
@@ -324,7 +395,7 @@ private fun VegaRootScaffold(
                 .fillMaxSize()
                 .windowInsetsPadding(WindowInsets.safeDrawing),
         ) {
-            NavigationRail(containerColor = MaterialTheme.colorScheme.surface) {
+            NavigationRail(containerColor = LocalVegaColors.current.surfaceLow) {
                 Spacer(Modifier.height(12.dp))
                 tabs.forEach { tab ->
                     val selected = currentDest?.hierarchy?.any { it.route == tab.route } == true
@@ -342,17 +413,11 @@ private fun VegaRootScaffold(
         Scaffold(
             containerColor = MaterialTheme.colorScheme.background,
             bottomBar = {
-                NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
-                    tabs.forEach { tab ->
-                        val selected = currentDest?.hierarchy?.any { it.route == tab.route } == true
-                        NavigationBarItem(
-                            selected = selected,
-                            onClick = { navigateTab(tab.route) },
-                            icon = { Icon(tab.icon, contentDescription = stringResource(tab.labelRes)) },
-                            label = { Text(stringResource(tab.labelRes), maxLines = 1) },
-                        )
-                    }
-                }
+                VegaFloatingCapsuleNavBar(
+                    tabs = tabs,
+                    isSelected = { route -> currentDest?.hierarchy?.any { it.route == route } == true },
+                    onSelect = navigateTab,
+                )
             },
         ) { padding ->
             Box(
@@ -366,44 +431,198 @@ private fun VegaRootScaffold(
     }
 }
 
-private data class HubEntry(val titleRes: Int, val subtitleRes: Int, val icon: ImageVector, val route: String)
+/**
+ * Floating continuous-squircle Royal Obsidian bottom navigation capsule
+ * with subtle champagne-gold hairline rim and spring-animated Emerald pill indicator.
+ */
+@Composable
+private fun VegaFloatingCapsuleNavBar(
+    tabs: List<NavTab>,
+    isSelected: (String) -> Boolean,
+    onSelect: (String) -> Unit,
+) {
+    val ext = LocalVegaColors.current
+    val reducedMotion = LocalVegaReducedMotion.current
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .windowInsetsPadding(WindowInsets.navigationBars)
+            .padding(horizontal = VegaTokens.SpaceLg, vertical = 10.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = VegaShapes.navBar,
+            color = ext.surfaceLow.copy(alpha = 0.96f),
+            border = BorderStroke(VegaTokens.HairlineWidth, ext.heroBorderBrush()),
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 6.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                tabs.forEach { tab ->
+                    val selected = isSelected(tab.route)
+                    val pillColor by animateColorAsState(
+                        targetValue = if (selected) VegaColors.EmeraldPulse.copy(alpha = 0.16f) else Color.Transparent,
+                        animationSpec = VegaMotion.durationSpec(reducedMotion, 200),
+                        label = "navPill",
+                    )
+                    val tint by animateColorAsState(
+                        targetValue = if (selected) VegaColors.EmeraldGlow else ext.textMuted,
+                        animationSpec = VegaMotion.durationSpec(reducedMotion, 180),
+                        label = "navTint",
+                    )
+                    val interaction = remember { MutableInteractionSource() }
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(VegaShapes.button)
+                            .background(pillColor)
+                            .then(
+                                if (selected) {
+                                    Modifier.border(
+                                        width = 0.6.dp,
+                                        color = ext.goldChampagne.copy(alpha = 0.30f),
+                                        shape = VegaShapes.button,
+                                    )
+                                } else {
+                                    Modifier
+                                },
+                            )
+                            .clickable(
+                                interactionSource = interaction,
+                                indication = null,
+                                role = Role.Tab,
+                            ) { onSelect(tab.route) }
+                            .padding(vertical = 8.dp, horizontal = 4.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Icon(
+                                imageVector = tab.icon,
+                                contentDescription = stringResource(tab.labelRes),
+                                tint = tint,
+                                modifier = Modifier.size(20.dp),
+                            )
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                text = stringResource(tab.labelRes),
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                ),
+                                color = tint,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private data class HubEntry(
+    val titleRes: Int,
+    val subtitleRes: Int,
+    val icon: ImageVector,
+    val route: String,
+    val tint: Color = VegaColors.EmeraldPulse,
+)
 
 @Composable
 private fun HubMenuScreen(onNavigate: (String) -> Unit) {
-    val entries = listOf(
+    val ext = LocalVegaColors.current
+
+    val routingGroup = listOf(
         HubEntry(DsR.string.hub_import_title, DsR.string.hub_import_desc, VegaIcons.Upload, Routes.IMPORTER),
         HubEntry(DsR.string.hub_sub_title, DsR.string.hub_sub_desc, VegaIcons.CloudSync, Routes.SUBSCRIPTIONS),
-        HubEntry(DsR.string.hub_arman_title, DsR.string.hub_arman_desc, VegaIcons.User, Routes.ARMAN_ACCOUNT),
+        HubEntry(DsR.string.hub_arman_title, DsR.string.hub_arman_desc, VegaIcons.User, Routes.ARMAN_ACCOUNT, ext.goldChampagne),
         HubEntry(DsR.string.hub_engines_title, DsR.string.hub_engines_desc, VegaIcons.Cpu, Routes.ENGINES),
-        HubEntry(DsR.string.hub_vault_title, DsR.string.hub_vault_desc, VegaIcons.Key, Routes.VAULT),
+    )
+    val securityGroup = listOf(
+        HubEntry(DsR.string.hub_vault_title, DsR.string.hub_vault_desc, VegaIcons.Key, Routes.VAULT, ext.goldChampagne),
         HubEntry(DsR.string.hub_stats_title, DsR.string.hub_stats_desc, VegaIcons.BarChart, Routes.STATS),
         HubEntry(DsR.string.hub_history_title, DsR.string.hub_history_desc, VegaIcons.History, Routes.HISTORY),
         HubEntry(DsR.string.hub_diag_title, DsR.string.hub_diag_desc, VegaIcons.Bug, Routes.DIAGNOSTICS),
+    )
+    val systemGroup = listOf(
         HubEntry(DsR.string.hub_settings_title, DsR.string.hub_settings_desc, VegaIcons.Settings, Routes.SETTINGS),
         HubEntry(DsR.string.hub_about_title, DsR.string.hub_about_desc, VegaIcons.Info, Routes.ABOUT),
     )
-    LazyColumn(
+
+    Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = VegaTokens.SpaceLg),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = VegaTokens.SpaceLg, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {
-        item {
-            Spacer(Modifier.height(10.dp))
-            VegaSectionHeader(title = stringResource(DsR.string.nav_hub), icon = VegaIcons.Grid)
-            Spacer(Modifier.height(4.dp))
+        VegaSectionHeader(title = stringResource(DsR.string.nav_hub), icon = VegaIcons.Grid)
+
+        HubGroupedSection(titleRes = DsR.string.hub_group_routing, entries = routingGroup, goldDot = true, onNavigate = onNavigate)
+        HubGroupedSection(titleRes = DsR.string.hub_group_security, entries = securityGroup, goldDot = false, onNavigate = onNavigate)
+        HubGroupedSection(titleRes = DsR.string.hub_group_system, entries = systemGroup, goldDot = false, onNavigate = onNavigate)
+        Spacer(Modifier.height(20.dp))
+    }
+}
+
+@Composable
+private fun HubGroupedSection(
+    titleRes: Int,
+    entries: List<HubEntry>,
+    goldDot: Boolean,
+    onNavigate: (String) -> Unit,
+) {
+    val ext = LocalVegaColors.current
+    val haptics = LocalHapticFeedback.current
+    VegaGroupedSection(title = stringResource(titleRes), goldAccentDot = goldDot) {
+        entries.forEachIndexed { idx, entry ->
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(role = Role.Button) {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onNavigate(entry.route)
+                    }
+                    .padding(horizontal = 14.dp, vertical = 13.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clip(VegaShapes.chip)
+                        .background(entry.tint.copy(alpha = 0.13f))
+                        .border(0.6.dp, entry.tint.copy(alpha = 0.28f), VegaShapes.chip),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(entry.icon, null, tint = entry.tint, modifier = Modifier.size(18.dp))
+                }
+                Spacer(Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(entry.titleRes),
+                        style = MaterialTheme.typography.titleMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = stringResource(entry.subtitleRes),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = ext.textMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Spacer(Modifier.width(8.dp))
+                Icon(VegaIcons.ArrowRight, null, tint = ext.textMuted, modifier = Modifier.size(18.dp))
+            }
+            if (idx < entries.lastIndex) {
+                VegaInsetDivider(startPadding = 62.dp)
+            }
         }
-        items(entries, key = { it.route }) { entry ->
-            VegaListItem(
-                title = stringResource(entry.titleRes),
-                subtitle = stringResource(entry.subtitleRes),
-                leadingIcon = entry.icon,
-                onClick = { onNavigate(entry.route) },
-                trailing = {
-                    Icon(VegaIcons.ArrowRight, null, tint = LocalVegaColors.current.textMuted)
-                },
-            )
-        }
-        item { Spacer(Modifier.height(24.dp)) }
     }
 }

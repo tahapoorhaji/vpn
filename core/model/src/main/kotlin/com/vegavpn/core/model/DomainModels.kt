@@ -35,8 +35,6 @@ data class NormalizedServerProfile(
     val customDns: String? = null,
     val mtu: Int? = null,
     val warnings: List<String> = emptyList(),
-    val mtProtoSecretType: MtProtoSecretType? = null,
-    val mtProtoDisplaySecret: String? = null,
     val lastLatencyMs: Int? = null,
     val lastJitterMs: Int? = null,
     val lastLossPercent: Float? = null,

@@ -4,16 +4,15 @@
 
 ### 1. Importing Servers
 Open **Hub -> Universal Import** (or tap **+** in Servers):
-- **Clipboard / Text:** Paste `vless://`, `vmess://`, `trojan://`, `ss://`, `hy2://`, `tuic://`, `anytls://`, `socks5://`, `http(s)://`, `.ovpn`, WireGuard `.conf`, AmneziaWG `.conf`, Clash YAML, Base64 bundles, or `tg://proxy` links.
+- **Clipboard / Text:** Paste `vless://`, `vmess://`, `trojan://`, `ss://`, `hy2://`, `tuic://`, `anytls://`, `socks5://`, `http(s)://`, `.ovpn`, WireGuard `.conf`, AmneziaWG `.conf`, Clash YAML, or Base64 bundles.
 - **Files / ZIP:** Pick single/multi files or `.zip` archives (protected against Zip-Slip and Zip-Bomb).
 - **Offline QR:** Scan with CameraX + ZXing or pick a QR image from Gallery (no Google Play Services).
 - **Subscriptions:** Add HTTPS subscription URLs in **Hub -> Subscriptions** for encrypted local storage, quota display, and periodic Wi-Fi refresh.
 
 ### 2. Smart Connect Profiles
-Select **Auto**, **Gaming**, **Streaming**, **Browsing**, **Download**, **Privacy**, **Telegram**, or **Custom** on the Dashboard or Smart Connect tab, then tap the central Orb.
-- **Gaming** requires full UDP and automatically excludes Arman VPN (restricted ports) and MTProto.
+Select **Auto**, **Gaming**, **Streaming**, **Browsing**, **Download**, **Privacy**, or **Custom** on the Dashboard or Smart Connect tab, then tap the central Orb.
+- **Gaming** requires full UDP and automatically excludes Arman VPN (restricted ports).
 - **Privacy** requires verified TLS/AEAD encryption and excludes plain-text proxies.
-- **Telegram MTProto** proxies are strictly App-Specific (never device-wide VPNs). Tap the send icon to launch Telegram or copy the link.
 
 ### 3. Security & Backups
 - **Credential Vault:** Store reusable OpenVPN usernames/passwords or account tokens (strictly opt-in assignment).
@@ -30,15 +29,14 @@ Select **Auto**, **Gaming**, **Streaming**, **Browsing**, **Download**, **Privac
 
 ### ۱. افزودن سرورها
 به **مرکز ابزار ← افزودن کانفیگ** بروید (یا دکمه **+** در بخش سرورها را لمس کنید):
-- **کلیپ‌بورد / متن:** لینک‌های `vless://`، `vmess://`، `trojan://`، `ss://`، `hy2://`، `tuic://`، `anytls://`، `socks5://`، فایل‌های `.ovpn`، WireGuard، AmneziaWG، Clash YAML، بسته‌های Base64 یا لینک‌های `tg://proxy` را وارد کنید.
+- **کلیپ‌بورد / متن:** لینک‌های `vless://`، `vmess://`، `trojan://`، `ss://`، `hy2://`، `tuic://`، `anytls://`، `socks5://`، فایل‌های `.ovpn`، WireGuard، AmneziaWG، Clash YAML یا بسته‌های Base64 را وارد کنید.
 - **فایل / ZIP:** فایل‌های تکی یا آرشیو ZIP را انتخاب کنید (محافظت‌شده در برابر Zip-Slip و Zip-Bomb).
 - **اسکن QR آفلاین:** با دوربین یا گالری بدون نیاز به سرویس‌های گوگل.
 - **اشتراک‌ها:** در بخش **اشتراک‌ها** لینک HTTPS را به‌صورت رمزنگاری‌شده ذخیره کرده و به‌روزرسانی خودکار روی Wi-Fi و نمایش سهمیه مصرفی را فعال کنید.
 
 ### ۲. پروفایل‌های اتصال هوشمند
-پروفایل‌های **Auto**، **Gaming**، **Streaming**، **Browsing**، **Download**، **Privacy**، **Telegram** یا **Custom** را انتخاب کرده و گوی مرکزی داشبورد را لمس کنید.
-- پروفایل **Gaming** نیازمند UDP کامل است و Arman VPN و MTProto را به‌صورت خودکار حذف می‌کند.
-- پروکسی **MTProto** فقط مخصوص تلگرام است و VPN سراسری دستگاه محسوب نمی‌شود.
+پروفایل‌های **Auto**، **Gaming**، **Streaming**، **Browsing**، **Download**، **Privacy** یا **Custom** را انتخاب کرده و گوی مرکزی داشبورد را لمس کنید.
+- پروفایل **Gaming** نیازمند UDP کامل است و Arman VPN را به‌صورت خودکار حذف می‌کند.
 
 ### ۳. امنیت و پشتیبان‌گیری
 - **گاوصندوق اعتبارنامه‌ها:** ذخیره رمزنگاری‌شده نام کاربری/رمز عبور OpenVPN و توکن‌ها با Android Keystore و Google Tink (`AES256_GCM`).

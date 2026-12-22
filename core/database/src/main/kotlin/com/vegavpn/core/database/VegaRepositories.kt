@@ -7,7 +7,6 @@ import com.vegavpn.core.model.ConnectionHistoryEntry
 import com.vegavpn.core.model.CredentialKind
 import com.vegavpn.core.model.CredentialProfileMeta
 import com.vegavpn.core.model.EngineId
-import com.vegavpn.core.model.MtProtoSecretType
 import com.vegavpn.core.model.NormalizedServerProfile
 import com.vegavpn.core.model.ProtocolType
 import com.vegavpn.core.model.ResolvedCredentials
@@ -48,8 +47,6 @@ fun ServerEntity.toDomain(): NormalizedServerProfile = NormalizedServerProfile(
     customDns = customDns,
     mtu = mtu,
     warnings = runCatching { dbJson.decodeFromString<List<String>>(warningsJson) }.getOrDefault(emptyList()),
-    mtProtoSecretType = mtProtoSecretType?.let { runCatching { MtProtoSecretType.valueOf(it) }.getOrNull() },
-    mtProtoDisplaySecret = mtProtoDisplaySecret,
     lastLatencyMs = lastLatencyMs,
     lastJitterMs = lastJitterMs,
     lastLossPercent = lastLossPercent,
@@ -96,8 +93,6 @@ fun NormalizedServerProfile.toEntity(encryptedRawPayload: ByteArray?): ServerEnt
     customDns = customDns,
     mtu = mtu,
     warningsJson = dbJson.encodeToString(warnings),
-    mtProtoSecretType = mtProtoSecretType?.name,
-    mtProtoDisplaySecret = mtProtoDisplaySecret,
     lastLatencyMs = lastLatencyMs,
     lastJitterMs = lastJitterMs,
     lastLossPercent = lastLossPercent,
@@ -174,9 +169,6 @@ class VegaRepositories @Inject constructor(
 
     suspend fun setVerificationState(serverId: String, state: com.vegavpn.core.model.ServerVerificationState) =
         serverDao.updateVerificationState(serverId, state.name, System.currentTimeMillis())
-
-    fun observeMtProtoProxies(): Flow<List<NormalizedServerProfile>> =
-        serverDao.observeMtProtoProxies().map { list -> list.map { it.toDomain() } }
 
     fun observeRecentVerified(limit: Int = 3): Flow<List<NormalizedServerProfile>> =
         serverDao.observeRecentVerified(limit).map { list -> list.map { it.toDomain() } }

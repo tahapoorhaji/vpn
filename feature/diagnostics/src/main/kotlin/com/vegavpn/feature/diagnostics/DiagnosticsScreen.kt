@@ -29,7 +29,9 @@ import com.vegavpn.core.designsystem.MonoMetricText
 import com.vegavpn.core.designsystem.R as DsR
 import com.vegavpn.core.designsystem.TitaniumCard
 import com.vegavpn.core.designsystem.VegaColors
+import com.vegavpn.core.designsystem.VegaDangerButton
 import com.vegavpn.core.designsystem.VegaEmptyState
+import com.vegavpn.core.designsystem.VegaGroupedSection
 import com.vegavpn.core.designsystem.VegaIcons
 import com.vegavpn.core.designsystem.VegaPrimaryButton
 import com.vegavpn.core.designsystem.VegaScreenScaffold
@@ -71,6 +73,9 @@ class DiagnosticsViewModel @Inject constructor(
     private val _crashes = MutableStateFlow<ImmutableList<OfflineCrashRecord>>(crashRecorder.listCrashes().toImmutableList())
     val crashes: StateFlow<ImmutableList<OfflineCrashRecord>> = _crashes.asStateFlow()
 
+    private val _lastCrashLog = MutableStateFlow(crashRecorder.readLastCrashLog())
+    val lastCrashLog: StateFlow<String?> = _lastCrashLog.asStateFlow()
+
     private val _leakReport = MutableStateFlow<LeakTestReport?>(null)
     val leakReport: StateFlow<LeakTestReport?> = _leakReport.asStateFlow()
 
@@ -98,6 +103,12 @@ class DiagnosticsViewModel @Inject constructor(
     fun clearCrashes() {
         crashRecorder.clearAll()
         _crashes.value = persistentListOf()
+        _lastCrashLog.value = null
+    }
+
+    fun clearLastCrashLog() {
+        crashRecorder.clearLastCrashLog()
+        _lastCrashLog.value = null
     }
 }
 
@@ -105,11 +116,13 @@ class DiagnosticsViewModel @Inject constructor(
 fun DiagnosticsScreen(viewModel: DiagnosticsViewModel = hiltViewModel()) {
     val logs by viewModel.logs.collectAsStateWithLifecycle()
     val crashes by viewModel.crashes.collectAsStateWithLifecycle()
+    val lastCrashLog by viewModel.lastCrashLog.collectAsStateWithLifecycle()
     val leak by viewModel.leakReport.collectAsStateWithLifecycle()
     val testing by viewModel.testing.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val toaster = LocalVegaToaster.current
     val copiedMsg = stringResource(DsR.string.toast_copied)
+    val crashCopiedMsg = stringResource(DsR.string.crash_copied_toast)
     val ext = LocalVegaColors.current
 
     VegaScreenScaffold {
@@ -158,6 +171,43 @@ fun DiagnosticsScreen(viewModel: DiagnosticsViewModel = hiltViewModel()) {
                     r.error?.let {
                         Spacer(Modifier.height(6.dp))
                         VegaStateBanner(message = it, isError = false, isWarning = true)
+                    }
+                }
+            }
+            if (!lastCrashLog.isNullOrBlank()) {
+                Spacer(Modifier.height(10.dp))
+                VegaGroupedSection(title = stringResource(DsR.string.crash_banner_title)) {
+                    androidx.compose.foundation.layout.Column(
+                        modifier = Modifier.padding(VegaTokens.SpaceLg),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = stringResource(DsR.string.crash_banner_desc),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = VegaColors.CrimsonAlert,
+                        )
+                        LtrIsolated {
+                            Text(
+                                text = lastCrashLog.orEmpty().take(1800),
+                                style = com.vegavpn.core.designsystem.VegaMonoStyle.copy(color = MaterialTheme.colorScheme.onSurfaceVariant),
+                            )
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                            VegaSecondaryButton(
+                                text = stringResource(DsR.string.crash_copy_log),
+                                icon = VegaIcons.Copy,
+                                onClick = {
+                                    copyTextToClipboard(context, "vega-crash-log", lastCrashLog.orEmpty())
+                                    toaster?.showVegaToast(crashCopiedMsg, ToastType.Success)
+                                },
+                                modifier = Modifier.weight(1f),
+                            )
+                            VegaDangerButton(
+                                text = stringResource(DsR.string.crash_clear_log),
+                                icon = VegaIcons.Trash,
+                                onClick = viewModel::clearLastCrashLog,
+                            )
+                        }
                     }
                 }
             }

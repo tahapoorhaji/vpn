@@ -28,6 +28,7 @@ dependencies {
     api(project(":core:model"))
     api(project(":core:designsystem"))
     api(project(":core:database"))
+    api(project(":core:diagnostics"))
     api(project(":core:network"))
     api(project(":core:vpn"))
     implementation(libs.androidx.lifecycle.runtime.compose)

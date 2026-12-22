@@ -132,7 +132,7 @@ object VegaTokens {
     val RadiusPill = 999.dp
 
     val MinTouchTarget = 48.dp
-    val HairlineWidth = 1.dp
+    val HairlineWidth = 0.75.dp
 }
 
 /**
@@ -188,7 +188,7 @@ fun VegaToastHost(
         },
         background = { _ -> SolidColor(MaterialTheme.colorScheme.surface) },
         contentColor = { _ -> MaterialTheme.colorScheme.onSurface },
-        shape = { _ -> RoundedCornerShape(VegaTokens.RadiusMd) },
+        shape = { _ -> VegaShapes.button },
     )
 }
 
@@ -257,21 +257,26 @@ fun VegaSectionHeader(
 }
 
 /**
- * Obsidian elevated card with crisp 1.dp TitaniumHairline edge stroke.
- * Uses pure surface elevation steps — ZERO real-time RenderEffect blur overhead.
+ * Royal Obsidian & subtle Champagne-Gold continuous-squircle card.
+ * Uses pure elevation steps + `0.75.dp` metallic hairline — ZERO scrolling blur lag.
  */
 @Composable
 fun TitaniumCard(
     modifier: Modifier = Modifier,
     elevated: Boolean = false,
+    hero: Boolean = false,
     accentBorder: Color? = null,
     onClick: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val ext = LocalVegaColors.current
     val bg = if (elevated) ext.elevatedSurface else MaterialTheme.colorScheme.surface
-    val border = BorderStroke(VegaTokens.HairlineWidth, accentBorder ?: ext.hairline)
-    val shape = RoundedCornerShape(VegaTokens.RadiusLg)
+    val border = if (hero || accentBorder != null) {
+        BorderStroke(VegaTokens.HairlineWidth, ext.heroBorderBrush(accentBorder))
+    } else {
+        BorderStroke(VegaTokens.HairlineWidth, ext.hairline)
+    }
+    val shape = VegaShapes.card
     val interaction = remember { MutableInteractionSource() }
     val haptics = LocalHapticFeedback.current
 
@@ -299,6 +304,65 @@ fun TitaniumCard(
             Column(modifier = Modifier.padding(VegaTokens.SpaceLg), content = content)
         }
     }
+}
+
+/**
+ * Apple HIG / HyperOS Miuix Inset Grouped Squircle Container:
+ * Muted section header with subtle gold micro-dot + single continuous-squircle card
+ * containing rows separated by crisp `0.5.dp` inset hairlines.
+ */
+@Composable
+fun VegaGroupedSection(
+    title: String,
+    modifier: Modifier = Modifier,
+    goldAccentDot: Boolean = false,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val ext = LocalVegaColors.current
+    Column(modifier = modifier.fillMaxWidth()) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(start = 14.dp, bottom = 8.dp),
+        ) {
+            if (goldAccentDot) {
+                Box(
+                    modifier = Modifier
+                        .size(5.dp)
+                        .clip(CircleShape)
+                        .background(ext.gold),
+                )
+                Spacer(Modifier.width(6.dp))
+            }
+            Text(
+                text = title.uppercase(),
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = 0.8.sp,
+                ),
+                color = ext.textMuted,
+            )
+        }
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = VegaShapes.container,
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(VegaTokens.HairlineWidth, ext.hairline),
+        ) {
+            Column(content = content)
+        }
+    }
+}
+
+@Composable
+fun VegaInsetDivider(startPadding: Dp = 16.dp) {
+    val ext = LocalVegaColors.current
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = startPadding)
+            .height(0.5.dp)
+            .background(ext.hairline),
+    )
 }
 
 @Composable
@@ -357,9 +421,9 @@ fun VegaListItem(
                 Box(
                     modifier = Modifier
                         .size(38.dp)
-                        .clip(RoundedCornerShape(VegaTokens.RadiusMd))
+                        .clip(VegaShapes.chip)
                         .background(leadingTint.copy(alpha = 0.12f))
-                        .border(VegaTokens.HairlineWidth, leadingTint.copy(alpha = 0.25f), RoundedCornerShape(VegaTokens.RadiusMd)),
+                        .border(VegaTokens.HairlineWidth, leadingTint.copy(alpha = 0.25f), VegaShapes.chip),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(leadingIcon, null, tint = leadingTint, modifier = Modifier.size(18.dp))
@@ -419,8 +483,8 @@ fun VegaDialog(
                 .padding(VegaTokens.SpaceXl)
                 .widthIn(max = 460.dp)
                 .fillMaxWidth()
-                .border(VegaTokens.HairlineWidth, ext.hairlineHighlight, RoundedCornerShape(VegaTokens.RadiusLg)),
-            shape = RoundedCornerShape(VegaTokens.RadiusLg),
+                .border(VegaTokens.HairlineWidth, ext.heroBorderBrush(), VegaShapes.dialog),
+            shape = VegaShapes.dialog,
             backgroundColor = MaterialTheme.colorScheme.surface,
             contentColor = MaterialTheme.colorScheme.onSurface,
             enter = if (reducedMotion) fadeIn(tween(0)) else fadeIn(tween(180)) + scaleIn(initialScale = 0.94f),
@@ -460,10 +524,10 @@ fun VegaModalSheet(
                     .widthIn(max = 540.dp)
                     .border(
                         VegaTokens.HairlineWidth,
-                        ext.hairlineHighlight,
-                        RoundedCornerShape(topStart = VegaTokens.RadiusLg, topEnd = VegaTokens.RadiusLg),
+                        ext.heroBorderBrush(),
+                        VegaShapes.sheet,
                     ),
-                shape = RoundedCornerShape(topStart = VegaTokens.RadiusLg, topEnd = VegaTokens.RadiusLg),
+                shape = VegaShapes.sheet,
                 backgroundColor = MaterialTheme.colorScheme.surface,
                 contentColor = MaterialTheme.colorScheme.onSurface,
                 enter = if (reducedMotion) fadeIn(tween(0)) else slideInVertically { it / 2 } + fadeIn(tween(180)),
@@ -510,8 +574,8 @@ fun VegaTabBar(
         UnstyledTabList(
             modifier = Modifier
                 .fillMaxWidth()
-                .border(VegaTokens.HairlineWidth, ext.hairline, RoundedCornerShape(VegaTokens.RadiusMd)),
-            shape = RoundedCornerShape(VegaTokens.RadiusMd),
+                .border(VegaTokens.HairlineWidth, ext.hairline, VegaShapes.button),
+            shape = VegaShapes.button,
             backgroundColor = MaterialTheme.colorScheme.surface,
             contentColor = MaterialTheme.colorScheme.onSurface,
             contentPadding = PaddingValues(4.dp),
@@ -527,8 +591,8 @@ fun VegaTabBar(
                         onSelect(idx)
                     },
                     modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(VegaTokens.RadiusSm),
-                    backgroundColor = if (isSelected) VegaColors.EmeraldPulse.copy(alpha = 0.18f) else Color.Transparent,
+                    shape = VegaShapes.chip,
+                    backgroundColor = if (isSelected) VegaColors.EmeraldPulse.copy(alpha = 0.20f) else Color.Transparent,
                     contentColor = if (isSelected) VegaColors.EmeraldGlow else ext.textMuted,
                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
                 ) {
@@ -578,7 +642,7 @@ fun VegaPrimaryButton(
         },
         enabled = enabled,
         interactionSource = interaction,
-        shape = RoundedCornerShape(VegaTokens.RadiusMd),
+        shape = VegaShapes.button,
         color = if (enabled) VegaColors.EmeraldPulse else VegaColors.EmeraldPulse.copy(alpha = 0.35f),
         contentColor = Color(0xFF022C22),
         modifier = modifier
@@ -617,7 +681,7 @@ fun VegaSecondaryButton(
         },
         enabled = enabled,
         interactionSource = interaction,
-        shape = RoundedCornerShape(VegaTokens.RadiusMd),
+        shape = VegaShapes.button,
         color = if (enabled) ext.elevatedSurface else ext.elevatedSurface.copy(alpha = 0.45f),
         contentColor = if (enabled) MaterialTheme.colorScheme.onSurface else ext.textMuted,
         border = BorderStroke(VegaTokens.HairlineWidth, ext.hairlineHighlight.copy(alpha = if (enabled) 1f else 0.4f)),
@@ -656,7 +720,7 @@ fun VegaDangerButton(
         },
         enabled = enabled,
         interactionSource = interaction,
-        shape = RoundedCornerShape(VegaTokens.RadiusMd),
+        shape = VegaShapes.button,
         color = VegaColors.CrimsonAlert.copy(alpha = if (enabled) 0.16f else 0.08f),
         contentColor = VegaColors.CrimsonAlert,
         border = BorderStroke(VegaTokens.HairlineWidth, VegaColors.CrimsonAlert.copy(alpha = if (enabled) 0.55f else 0.25f)),
@@ -689,7 +753,7 @@ fun VegaTextButton(
     val haptics = LocalHapticFeedback.current
     Row(
         modifier = modifier
-            .clip(RoundedCornerShape(VegaTokens.RadiusSm))
+            .clip(VegaShapes.chip)
             .clickable(role = Role.Button) {
                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 onClick()
@@ -750,10 +814,10 @@ fun VegaFloatingActionButton(
             onClick()
         },
         interactionSource = interaction,
-        shape = RoundedCornerShape(VegaTokens.RadiusLg),
+        shape = VegaShapes.button,
         color = VegaColors.EmeraldPulse,
         contentColor = Color(0xFF022C22),
-        border = BorderStroke(VegaTokens.HairlineWidth, VegaColors.EmeraldGlow.copy(alpha = 0.65f)),
+        border = BorderStroke(VegaTokens.HairlineWidth, VegaColors.GoldChampagne.copy(alpha = 0.55f)),
         modifier = modifier
             .size(56.dp)
             .vegaPressScale(targetScale = 0.93f, interactionSource = interaction),
@@ -787,15 +851,15 @@ fun VegaSwitch(
         animationSpec = if (reducedMotion) tween(0) else spring(stiffness = 700f, dampingRatio = 0.78f),
         label = "vegaSwitchThumb",
     )
-    val borderColor = if (checked) VegaColors.EmeraldGlow.copy(alpha = 0.6f) else ext.hairlineHighlight
+    val borderColor = if (checked) VegaColors.GoldChampagne.copy(alpha = 0.42f) else ext.hairlineHighlight
 
     Box(
         modifier = modifier
-            .width(48.dp)
+            .width(50.dp)
             .height(28.dp)
-            .clip(RoundedCornerShape(VegaTokens.RadiusPill))
+            .clip(CircleShape)
             .background(if (enabled) trackColor else trackColor.copy(alpha = 0.4f))
-            .border(VegaTokens.HairlineWidth, borderColor, RoundedCornerShape(VegaTokens.RadiusPill))
+            .border(VegaTokens.HairlineWidth, borderColor, CircleShape)
             .clickable(enabled = enabled, role = Role.Switch) {
                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 onCheckedChange(!checked)
@@ -807,7 +871,11 @@ fun VegaSwitch(
                 .offset(x = thumbOffset)
                 .size(22.dp)
                 .clip(CircleShape)
-                .background(if (checked) Color(0xFF022C22) else MaterialTheme.colorScheme.onSurfaceVariant),
+                .background(if (checked) Color(0xFF022C22) else MaterialTheme.colorScheme.onSurfaceVariant)
+                .then(
+                    if (checked) Modifier.border(0.75.dp, VegaColors.GoldChampagne.copy(alpha = 0.72f), CircleShape)
+                    else Modifier,
+                ),
         )
     }
 }
@@ -827,7 +895,7 @@ fun VegaFilterChip(
     val haptics = LocalHapticFeedback.current
     val interaction = remember { MutableInteractionSource() }
     val bg = if (selected) VegaColors.EmeraldPulse.copy(alpha = 0.18f) else MaterialTheme.colorScheme.surface
-    val border = if (selected) VegaColors.EmeraldPulse.copy(alpha = 0.65f) else ext.hairline
+    val border = if (selected) ext.goldChampagne.copy(alpha = 0.50f) else ext.hairline
     val contentColor = if (selected) VegaColors.EmeraldGlow else MaterialTheme.colorScheme.onSurfaceVariant
 
     Surface(
@@ -836,7 +904,7 @@ fun VegaFilterChip(
             onClick()
         },
         interactionSource = interaction,
-        shape = RoundedCornerShape(VegaTokens.RadiusPill),
+        shape = VegaShapes.chip,
         color = bg,
         border = BorderStroke(VegaTokens.HairlineWidth, border),
         modifier = modifier
@@ -908,9 +976,9 @@ fun VegaTextField(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(VegaTokens.RadiusMd))
+                        .clip(VegaShapes.button)
                         .background(ext.elevatedSurface)
-                        .border(VegaTokens.HairlineWidth, ext.hairlineHighlight.copy(alpha = 0.7f), RoundedCornerShape(VegaTokens.RadiusMd))
+                        .border(VegaTokens.HairlineWidth, ext.hairlineHighlight.copy(alpha = 0.7f), VegaShapes.button)
                         .padding(horizontal = 12.dp, vertical = 12.dp),
                     verticalAlignment = if (singleLine) Alignment.CenterVertically else Alignment.Top,
                 ) {
@@ -1039,9 +1107,9 @@ fun VegaStateBanner(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(VegaTokens.RadiusMd))
+            .clip(VegaShapes.button)
             .background(accent.copy(alpha = 0.12f))
-            .border(VegaTokens.HairlineWidth, accent.copy(alpha = 0.45f), RoundedCornerShape(VegaTokens.RadiusMd))
+            .border(VegaTokens.HairlineWidth, accent.copy(alpha = 0.45f), VegaShapes.button)
             .padding(VegaTokens.SpaceMd),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -1055,7 +1123,7 @@ fun VegaStateBanner(
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier
-                    .clip(RoundedCornerShape(VegaTokens.RadiusSm))
+                    .clip(VegaShapes.chip)
                     .clickable(onClick = onAction)
                     .padding(horizontal = 8.dp, vertical = 4.dp),
             )
@@ -1142,9 +1210,9 @@ fun VegaSkeletonCard(modifier: Modifier = Modifier, height: Dp = 76.dp) {
         modifier = modifier
             .fillMaxWidth()
             .height(height)
-            .clip(RoundedCornerShape(VegaTokens.RadiusLg))
+            .clip(VegaShapes.card)
             .background(MaterialTheme.colorScheme.surface)
-            .border(VegaTokens.HairlineWidth, ext.hairline, RoundedCornerShape(VegaTokens.RadiusLg))
+            .border(VegaTokens.HairlineWidth, ext.hairline, VegaShapes.card)
             .then(shimmerMod),
     ) {
         Box(
@@ -1270,9 +1338,9 @@ fun VerificationStateBadge(
     }
     Row(
         modifier = modifier
-            .clip(RoundedCornerShape(VegaTokens.RadiusSm))
+            .clip(VegaShapes.chip)
             .background(color.copy(alpha = 0.14f))
-            .border(VegaTokens.HairlineWidth, color.copy(alpha = 0.35f), RoundedCornerShape(VegaTokens.RadiusSm))
+            .border(VegaTokens.HairlineWidth, color.copy(alpha = 0.35f), VegaShapes.chip)
             .padding(horizontal = 7.dp, vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -1294,13 +1362,12 @@ fun EngineBadge(
         EngineId.WIREGUARD -> Color(0xFF38BDF8)
         EngineId.AMNEZIAWG -> Color(0xFFA78BFA)
         EngineId.ARMAN_VPN -> Color(0xFFFB7185)
-        EngineId.MTPROTO -> Color(0xFF60A5FA)
     }
     Row(
         modifier = modifier
-            .clip(RoundedCornerShape(VegaTokens.RadiusSm))
+            .clip(VegaShapes.chip)
             .background(badgeColor.copy(alpha = 0.14f))
-            .border(VegaTokens.HairlineWidth, badgeColor.copy(alpha = 0.35f), RoundedCornerShape(VegaTokens.RadiusSm))
+            .border(VegaTokens.HairlineWidth, badgeColor.copy(alpha = 0.35f), VegaShapes.chip)
             .padding(horizontal = 8.dp, vertical = 3.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -1530,8 +1597,31 @@ fun SmartConnectOrb(
                 color = ext.hairline,
                 radius = radius * 0.80f,
                 center = center,
-                style = Stroke(width = 2.dp.toPx()),
+                style = Stroke(width = 1.75.dp.toPx()),
             )
+
+            // Delicate rotating champagne-gold hairline orbit glint around outer rim
+            rotate(degrees = -sweepAngle * 0.45f, pivot = center) {
+                val goldR = radius * 0.88f
+                val goldSize = Size(goldR * 2f, goldR * 2f)
+                val goldTopLeft = Offset(center.x - goldR, center.y - goldR)
+                drawArc(
+                    brush = Brush.sweepGradient(
+                        colors = listOf(
+                            Color.Transparent,
+                            ext.goldChampagne.copy(alpha = if (visualState == OrbVisualState.CONNECTED) 0.48f else 0.30f),
+                            Color.Transparent,
+                        ),
+                        center = center,
+                    ),
+                    startAngle = 25f,
+                    sweepAngle = 115f,
+                    useCenter = false,
+                    topLeft = goldTopLeft,
+                    size = goldSize,
+                    style = Stroke(width = 0.9.dp.toPx(), cap = StrokeCap.Round),
+                )
+            }
 
             rotate(degrees = sweepAngle, pivot = center) {
                 val arcRadius = radius * 0.80f

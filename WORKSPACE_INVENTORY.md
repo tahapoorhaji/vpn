@@ -24,7 +24,7 @@
   - `:engine:openvpn` — OpenVPN 3 Core (`release/3.11.8` با کامیت `e54eb66` — هدرهای `MPL-2.0` پاک‌شده) + NDK 28.2 CMake C++17 (`libvega_openvpn3.so`).
   - `:engine:amneziawg` — **موتور یکپارچه WG + AWG** مبتنی بر `amneziawg-go` (`libawg-go.so`). پشتیبانی هم از `.conf` استاندارد WireGuard و هم از AmneziaWG 1.x/2.x/3.1+ بدون تکراری‌سازی `wireguard-go` و بدون `GoBackend$VpnService`!
   - `:engine:arman` — **موتور اجباری و مستقل Arman VPN** مبتنی بر فرآیند فرزند ایزوله Go `core/` (`libarman_bin.so` در `nativeLibraryDir`) متصل به `hev-socks5-tunnel` + محدودیت `RESTRICTED_PORTS`.
-  - `:engine:mtproto` — پیاده‌سازی خالص Kotlin بدون باینری نیتیو (صرفاً پروکسی اختصاصی تلگرام).
+  - **حذف‌شده در V2.1:** `:engine:mtproto` (حذف کامل پروکسی اختصاصی تلگرام و تمرکز انحصاری روی VPN سراسری دستگاه با Room `MIGRATION_3_4`).
   - **حذف‌شده برای حذف افزونگی:** `:engine:wireguard` (ادغام تمیز در موتور یکپارچه `amneziawg-go`؛ با حفظ برچسب جداگانه `EngineId.WIREGUARD` و `EngineId.AMNEZIAWG` در UI و اسمارت‌کانکت).
 
 - **لایه رابط کاربری (`feature/` و `app/`):**

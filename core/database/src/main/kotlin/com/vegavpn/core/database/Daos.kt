@@ -12,14 +12,14 @@ interface ServerDao {
     @Query("SELECT * FROM servers ORDER BY isFavorite DESC, favoriteOrder ASC, CASE WHEN lastLatencyMs IS NULL THEN 1 ELSE 0 END, lastLatencyMs ASC, name ASC")
     fun observeAll(): Flow<List<ServerEntity>>
 
-    @Query("SELECT * FROM servers WHERE engineId != 'MTPROTO' ORDER BY isFavorite DESC, favoriteOrder ASC, CASE WHEN lastLatencyMs IS NULL THEN 1 ELSE 0 END, lastLatencyMs ASC")
+    @Query("SELECT * FROM servers ORDER BY isFavorite DESC, favoriteOrder ASC, CASE WHEN lastLatencyMs IS NULL THEN 1 ELSE 0 END, lastLatencyMs ASC")
     fun observeDeviceWideVpnServers(): Flow<List<ServerEntity>>
 
     @Query(
         """
         SELECT servers.* FROM servers
         JOIN servers_fts ON servers.rowid = servers_fts.rowid
-        WHERE servers.engineId != 'MTPROTO' AND servers_fts MATCH :ftsQuery
+        WHERE servers_fts MATCH :ftsQuery
         ORDER BY servers.isFavorite DESC, CASE WHEN servers.lastLatencyMs IS NULL THEN 1 ELSE 0 END, servers.lastLatencyMs ASC
         """,
     )
@@ -27,9 +27,6 @@ interface ServerDao {
 
     @Query("UPDATE servers SET verificationState = :state, updatedAtEpochMs = :now WHERE id = :id")
     suspend fun updateVerificationState(id: String, state: String, now: Long)
-
-    @Query("SELECT * FROM servers WHERE engineId = 'MTPROTO' ORDER BY isFavorite DESC, CASE WHEN lastLatencyMs IS NULL THEN 1 ELSE 0 END, lastLatencyMs ASC")
-    fun observeMtProtoProxies(): Flow<List<ServerEntity>>
 
     @Query("SELECT * FROM servers WHERE id = :id LIMIT 1")
     suspend fun getById(id: String): ServerEntity?
@@ -40,10 +37,10 @@ interface ServerDao {
     @Query("SELECT * FROM servers WHERE subscriptionId = :subscriptionId")
     suspend fun getBySubscription(subscriptionId: String): List<ServerEntity>
 
-    @Query("SELECT * FROM servers WHERE lastConnectedAtEpochMs IS NOT NULL AND engineId != 'MTPROTO' ORDER BY lastConnectedAtEpochMs DESC LIMIT :limit")
+    @Query("SELECT * FROM servers WHERE lastConnectedAtEpochMs IS NOT NULL ORDER BY lastConnectedAtEpochMs DESC LIMIT :limit")
     fun observeRecentVerified(limit: Int = 3): Flow<List<ServerEntity>>
 
-    @Query("SELECT * FROM servers WHERE engineId != 'MTPROTO' AND isEnabled = 1")
+    @Query("SELECT * FROM servers WHERE isEnabled = 1")
     suspend fun getEligibleVpnServers(): List<ServerEntity>
 
     @Query("SELECT COUNT(*) FROM servers WHERE credentialProfileId = :credentialId")

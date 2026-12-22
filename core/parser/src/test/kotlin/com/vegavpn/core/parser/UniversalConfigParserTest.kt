@@ -93,17 +93,17 @@ class UniversalConfigParserTest {
     }
 
     @Test
-    fun base64BundleAndMtProtoSeparation() {
+    fun base64BundleDecodesVpnUrisAndRejectsTelegramProxy() {
         val inner = listOf(
             "trojan://pass123@t.example.com:443?sni=t.example.com#T1",
             "tg://proxy?server=1.1.1.1&port=443&secret=0123456789abcdef0123456789abcdef",
         ).joinToString("\n")
         val b64 = Base64.getEncoder().encodeToString(inner.toByteArray())
-        val (cands, _) = UniversalConfigParser.parseBatch(b64)
-        assertEquals(2, cands.size)
+        val (cands, report) = UniversalConfigParser.parseBatch(b64)
+        assertEquals(1, cands.size)
+        assertEquals(1, report.failedCount)
         assertEquals(EngineId.SING_BOX, cands[0].profile.engineId)
-        assertEquals(EngineId.MTPROTO, cands[1].profile.engineId)
-        assertFalse(cands[1].profile.isDeviceWideVpn)
+        assertTrue(cands[0].profile.isDeviceWideVpn)
     }
 
     @Test

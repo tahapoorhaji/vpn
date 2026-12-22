@@ -59,17 +59,15 @@
     <string name="action_favorite">Favorite</string>
 
     <!-- Onboarding -->
-    <string name="onboarding_modes_title">Three Strictly Separated Modes</string>
+    <string name="onboarding_modes_title">Two Strictly Separated Modes</string>
     <string name="onboarding_mode_vpn">• Device-Wide VPN Tunnel (sing-box, Xray, OpenVPN 3, WG/AmneziaWG, Arman VPN)</string>
     <string name="onboarding_mode_split">• Per-App Split-Tunnel Routing (Android VpnService allow/deny list)</string>
-    <string name="onboarding_mode_mtproto">• Telegram MTProto (App-Specific Proxy only — never scored as VPN)</string>
     <string name="onboarding_privacy_note">Zero ads · Zero telemetry · Android Keystore + Tink + SQLCipher</string>
     <string name="onboarding_start">Get Started</string>
 
     <!-- Servers -->
     <string name="servers_search_hint">Search name, host, engine…</string>
-    <string name="servers_tab_vpn">VPN (%1$d)</string>
-    <string name="servers_tab_mtproto">Telegram MTProto (%1$d)</string>
+    <string name="servers_tab_vpn">VPN Servers (%1$d)</string>
     <string name="servers_subscriptions">Subscriptions</string>
     <string name="servers_needs_creds">Needs Vault creds</string>
     <string name="servers_restricted_ports">Restricted ports</string>
@@ -79,10 +77,6 @@
     <string name="servers_filter_all">All</string>
     <string name="servers_filter_favorites">Favorites</string>
     <string name="servers_empty_filtered">No matching servers found for your search or filter.</string>
-    <string name="mtproto_badge_warning">App-Specific Proxy (Telegram only) — not a device-wide VPN</string>
-    <string name="mtproto_open_telegram">Open in Telegram</string>
-    <string name="mtproto_empty_title">No MTProto proxies</string>
-    <string name="mtproto_empty_desc">Import tg://proxy or t.me/proxy links from the Import Hub.</string>
 
     <!-- Server Details -->
     <string name="details_loading">Loading server…</string>
@@ -98,7 +92,7 @@
 
     <!-- Importer -->
     <string name="import_title">Universal Import Hub</string>
-    <string name="import_subtitle">Auto-detects VLESS, VMess, Trojan, SS/SS-2022, Hysteria2, TUIC, AnyTLS, SOCKS5, HTTP, OpenVPN (.ovpn), WireGuard, AmneziaWG, Clash YAML, Base64 bundles, safe ZIP archives, and Telegram MTProto.</string>
+    <string name="import_subtitle">Auto-detects VLESS, VMess, Trojan, SS/SS-2022, Hysteria2, TUIC, AnyTLS, SOCKS5, HTTP, OpenVPN (.ovpn), WireGuard, AmneziaWG, Clash YAML, Base64 bundles, and safe ZIP archives.</string>
     <string name="import_paste">Paste</string>
     <string name="import_file_zip">File / ZIP</string>
     <string name="import_qr">QR</string>
@@ -106,7 +100,7 @@
     <string name="import_scan_gallery">Scan Gallery</string>
     <string name="import_close_camera">Close Camera</string>
     <string name="import_raw_title">Paste URI / Config / Base64 / YAML</string>
-    <string name="import_raw_hint">vless://… | .ovpn | WireGuard / AWG .conf | tg://proxy</string>
+    <string name="import_raw_hint">vless://… | .ovpn | WireGuard / AWG .conf</string>
     <string name="import_submit">Import &amp; Auto-Route</string>
     <string name="import_sub_title">Add Subscription URL</string>
     <string name="import_sub_label">Label</string>
@@ -186,7 +180,6 @@
     <string name="engines_title">Engine Library</string>
     <string name="engines_subtitle" formatted="false">All engines share the single VegaVpnService TUN owner. Inactive engines consume 0% CPU and 0 resident processes.</string>
     <string name="engines_mode_vpn">Device-Wide VPN</string>
-    <string name="engines_mode_app">App-Specific Proxy (Telegram)</string>
     <string name="engines_via_bridge">via hev-socks5-tunnel</string>
 
     <!-- Diagnostics -->
@@ -236,7 +229,14 @@
 
     <!-- About & Licenses -->
     <string name="about_title">About &amp; Open Source Licenses</string>
-    <string name="about_subtitle">VEGA VPN v2.0.0 · Zero Ads · Zero Telemetry · Local-First Encrypted Storage</string>
+    <string name="about_subtitle">VEGA VPN v2.1.0 · Zero Ads · Zero Telemetry · Local-First Encrypted Storage</string>
+
+    <!-- Offline Crash Forensics -->
+    <string name="crash_banner_title">Previous Session Crash Detected</string>
+    <string name="crash_banner_desc">A redacted offline diagnostic report was saved locally. Zero data leaves your device.</string>
+    <string name="crash_copy_log">Copy Crash Log</string>
+    <string name="crash_clear_log">Clear</string>
+    <string name="crash_copied_toast">Redacted crash log copied</string>
 
     <!-- Version 2 Controls, Core Picker & Engine Tuning -->
     <string name="toast_copied">Copied to clipboard</string>
@@ -260,6 +260,9 @@
     <string name="settings_ovpn_legacy_comp">OpenVPN Legacy Asymmetric Compression</string>
 
     <!-- Hub Menu -->
+    <string name="hub_group_routing">Routing &amp; Engines</string>
+    <string name="hub_group_security">Security &amp; Forensics</string>
+    <string name="hub_group_system">System</string>
     <string name="hub_import_title">Universal Import</string>
     <string name="hub_sub_title">Subscriptions</string>
     <string name="hub_arman_title">Arman VPN Account</string>
@@ -273,7 +276,7 @@
     <string name="hub_import_desc">Clipboard, text, QR camera, folder, safe ZIP</string>
     <string name="hub_sub_desc">Encrypted URLs, quotas &amp; auto-sync</string>
     <string name="hub_arman_desc">Mozilla Account session &amp; restricted ports</string>
-    <string name="hub_engines_desc">sing-box, Xray, OpenVPN 3, WG/AWG, Arman, MTProto</string>
+    <string name="hub_engines_desc">sing-box, Xray, OpenVPN 3, WG/AWG, Arman</string>
     <string name="hub_vault_desc">Keystore + Tink AES256_GCM secrets</string>
     <string name="hub_stats_desc">Vico bandwidth, latency &amp; engine charts</string>
     <string name="hub_history_desc">Full session audit trail &amp; byte counters</string>

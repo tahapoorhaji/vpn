@@ -9,7 +9,6 @@ import com.vegavpn.core.model.NormalizedServerProfile
 import com.vegavpn.core.model.ProtocolType
 import com.vegavpn.core.model.SecurityType
 import com.vegavpn.core.model.TransportType
-import com.vegavpn.engine.mtproto.MtProtoParser
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
@@ -36,7 +35,6 @@ data class ParsedConfigCandidate(
 /**
  * Universal 10-step auto-detecting configuration parser covering:
  * - Proxy URIs: vless://, vmess://, trojan://, ss://, hy2://, hysteria2://, tuic://, anytls://, socks://, socks5://, http(s)://
- * - Telegram: tg://proxy, https://t.me/proxy (strictly routed to MTPROTO)
  * - OpenVPN (.ovpn) — lossless preservation + deprecated directive warnings
  * - WireGuard (.conf) & AmneziaWG (.conf) — distinct auto-routing + Jmax < MTU check
  * - sing-box JSON, Xray JSON, SIP008 JSON
@@ -53,8 +51,7 @@ object UniversalConfigParser {
     private val proxySchemes = listOf(
         "vless://", "vmess://", "trojan://", "ss://",
         "hy2://", "hysteria2://", "tuic://", "anytls://",
-        "socks://", "socks5://", "socks5h://", "tg://proxy?",
-        "https://t.me/proxy?", "http://t.me/proxy?",
+        "socks://", "socks5://", "socks5h://",
     )
 
     fun parseBatch(
@@ -189,11 +186,6 @@ object UniversalConfigParser {
     ): Result<ParsedConfigCandidate> = runCatching {
         val lower = uriText.lowercase()
         when {
-            MtProtoParser.isMtProtoUri(uriText) -> {
-                val p = MtProtoParser.parseUri(uriText, sourceLabel).getOrThrow()
-                    .copy(subscriptionId = subscriptionId)
-                ParsedConfigCandidate(p, uriText, sourceLabel)
-            }
             lower.startsWith("vless://") -> parseVless(uriText, sourceLabel, subscriptionId)
             lower.startsWith("vmess://") -> parseVmess(uriText, sourceLabel, subscriptionId)
             lower.startsWith("trojan://") -> parseTrojan(uriText, sourceLabel, subscriptionId)

@@ -22,7 +22,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -39,6 +38,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
@@ -50,10 +50,12 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
+import com.dokar.sonner.ToastType
 import com.vegavpn.core.database.SettingsRepository
 import com.vegavpn.core.database.VegaRepositories
 import com.vegavpn.core.designsystem.EngineBadge
 import com.vegavpn.core.designsystem.LocalVegaColors
+import com.vegavpn.core.designsystem.LocalVegaToaster
 import com.vegavpn.core.designsystem.LtrIsolated
 import com.vegavpn.core.designsystem.MonoMetricText
 import com.vegavpn.core.designsystem.OrbVisualState
@@ -61,13 +63,19 @@ import com.vegavpn.core.designsystem.R as DsR
 import com.vegavpn.core.designsystem.SmartConnectOrb
 import com.vegavpn.core.designsystem.TitaniumCard
 import com.vegavpn.core.designsystem.VegaColors
+import com.vegavpn.core.designsystem.VegaDangerButton
 import com.vegavpn.core.designsystem.VegaEmptyState
 import com.vegavpn.core.designsystem.VegaFilterChip
 import com.vegavpn.core.designsystem.VegaIcons
 import com.vegavpn.core.designsystem.VegaRingBufferSparkline
+import com.vegavpn.core.designsystem.VegaSecondaryButton
+import com.vegavpn.core.designsystem.VegaShapes
 import com.vegavpn.core.designsystem.VegaStateBanner
 import com.vegavpn.core.designsystem.VegaTokens
 import com.vegavpn.core.designsystem.VerificationStateBadge
+import com.vegavpn.core.designsystem.copyTextToClipboard
+import com.vegavpn.core.designsystem.showVegaToast
+import com.vegavpn.core.diagnostics.OfflineCrashRecorder
 import com.vegavpn.core.model.ConnectionState
 import com.vegavpn.core.model.EngineId
 import com.vegavpn.core.model.ServerVerificationState
@@ -81,8 +89,10 @@ import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.sample
 import kotlinx.coroutines.flow.stateIn
@@ -121,8 +131,17 @@ class DashboardViewModel @Inject constructor(
     private val orchestrator: ConnectionOrchestrator,
     private val repos: VegaRepositories,
     private val settingsRepository: SettingsRepository,
+    private val crashRecorder: OfflineCrashRecorder,
     networkMonitor: VegaNetworkMonitor,
 ) : ViewModel() {
+
+    private val _lastCrashLog = MutableStateFlow(crashRecorder.readLastCrashLog())
+    val lastCrashLog: StateFlow<String?> = _lastCrashLog.asStateFlow()
+
+    fun clearLastCrashLog() {
+        crashRecorder.clearLastCrashLog()
+        _lastCrashLog.value = null
+    }
 
     val uiState: StateFlow<DashboardUiState> = combine(
         orchestrator.connectionState,
@@ -198,6 +217,10 @@ fun DashboardScreen(
 ) {
     onRootRecomposeTick?.invoke()
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val lastCrashLog by viewModel.lastCrashLog.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val toaster = LocalVegaToaster.current
+    val crashCopiedMsg = stringResource(DsR.string.crash_copied_toast)
     val ext = LocalVegaColors.current
 
     val orbState = when (state.connectionState) {
@@ -237,9 +260,53 @@ fun DashboardScreen(
             .padding(horizontal = VegaTokens.SpaceLg, vertical = VegaTokens.SpaceMd),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
+        if (!lastCrashLog.isNullOrBlank()) {
+            TitaniumCard(
+                modifier = Modifier.fillMaxWidth(),
+                accentBorder = VegaColors.CrimsonAlert.copy(alpha = 0.65f),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(VegaIcons.ShieldAlert, contentDescription = null, tint = VegaColors.CrimsonAlert, modifier = Modifier.size(18.dp))
+                    Text(
+                        text = stringResource(DsR.string.crash_banner_title),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = VegaColors.CrimsonAlert,
+                    )
+                }
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = stringResource(DsR.string.crash_banner_desc),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(10.dp))
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    VegaSecondaryButton(
+                        text = stringResource(DsR.string.crash_copy_log),
+                        icon = VegaIcons.Copy,
+                        onClick = {
+                            copyTextToClipboard(context, "vega-crash-log", lastCrashLog.orEmpty())
+                            toaster?.showVegaToast(crashCopiedMsg, ToastType.Success)
+                        },
+                        modifier = Modifier.weight(1f),
+                    )
+                    VegaDangerButton(
+                        text = stringResource(DsR.string.crash_clear_log),
+                        icon = VegaIcons.Trash,
+                        onClick = viewModel::clearLastCrashLog,
+                    )
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+        }
+
         TitaniumCard(
             modifier = Modifier.fillMaxWidth(),
-            accentBorder = if (orbState == OrbVisualState.CONNECTED) VegaColors.EmeraldPulse.copy(alpha = 0.45f) else null,
+            hero = true,
+            accentBorder = if (orbState == OrbVisualState.CONNECTED) VegaColors.EmeraldPulse.copy(alpha = 0.55f) else null,
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -249,9 +316,9 @@ fun DashboardScreen(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     val protected = state.connectionState is ConnectionState.Connected
                     Icon(
-                        imageVector = if (protected) VegaIcons.Lock else VegaIcons.Unlock,
+                        imageVector = if (protected) VegaIcons.Lock else VegaIcons.Shield,
                         contentDescription = null,
-                        tint = if (protected) VegaColors.EmeraldPulse else ext.textMuted,
+                        tint = if (protected) VegaColors.EmeraldPulse else ext.goldChampagne,
                         modifier = Modifier.size(18.dp),
                     )
                     Spacer(Modifier.width(8.dp))
@@ -263,9 +330,9 @@ fun DashboardScreen(
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
-                        .clip(RoundedCornerShape(10.dp))
+                        .clip(VegaShapes.chip)
                         .background(ext.elevatedSurface)
-                        .border(VegaTokens.HairlineWidth, ext.hairline, RoundedCornerShape(10.dp))
+                        .border(VegaTokens.HairlineWidth, ext.hairline, VegaShapes.chip)
                         .padding(horizontal = 10.dp, vertical = 4.dp),
                 ) {
                     Box(
@@ -303,7 +370,7 @@ fun DashboardScreen(
             label = "activeServerCard",
         ) { conn ->
             when (conn) {
-                is ConnectionState.Connected -> TitaniumCard(modifier = Modifier.fillMaxWidth(), elevated = true) {
+                is ConnectionState.Connected -> TitaniumCard(modifier = Modifier.fillMaxWidth(), elevated = true, hero = true) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,

@@ -32,15 +32,11 @@ class SmartConnectScorerTest {
     )
 
     @Test
-    fun gamingExcludesArmanAndMtProto() {
+    fun gamingExcludesArmanRestrictedPorts() {
         val arman = sampleServer("arman", EngineId.ARMAN_VPN, setOf(CapabilityFlag.FULL_TCP, CapabilityFlag.RESTRICTED_PORTS))
-        val mtp = sampleServer("mtp", EngineId.MTPROTO, setOf(CapabilityFlag.APP_SPECIFIC_ONLY))
         val wg = sampleServer("wg", EngineId.WIREGUARD)
         assertFalse(SmartConnectScorer.isEligible(arman, SmartConnectProfileType.GAMING))
-        assertFalse(SmartConnectScorer.isEligible(mtp, SmartConnectProfileType.GAMING))
-        assertFalse(SmartConnectScorer.isEligible(mtp, SmartConnectProfileType.AUTO))
         assertTrue(SmartConnectScorer.isEligible(wg, SmartConnectProfileType.GAMING))
-        assertTrue(SmartConnectScorer.isEligible(mtp, SmartConnectProfileType.TELEGRAM))
     }
 
     @Test

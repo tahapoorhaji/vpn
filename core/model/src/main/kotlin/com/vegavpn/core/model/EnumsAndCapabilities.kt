@@ -4,9 +4,7 @@ import androidx.compose.runtime.Immutable
 import kotlinx.serialization.Serializable
 
 /**
- * All supported networking backends in VEGA VPN.
- * MTProto is strictly an Application-Specific Proxy (Telegram only)
- * and MUST NEVER be conflated with device-wide VPN tunnel engines.
+ * All supported device-wide VPN networking backends in VEGA VPN.
  */
 @Serializable
 enum class EngineId(
@@ -57,26 +55,18 @@ enum class EngineId(
         mode = NetworkingMode.DEVICE_WIDE_VPN,
         licenseSpdx = "GPL-3.0",
         upstreamRepo = "https://github.com/armanlife/arman-vpn-client",
-    ),
-    MTPROTO(
-        displayName = "MTProto (Telegram Proxy)",
-        shortLabel = "MTProto",
-        mode = NetworkingMode.APP_SPECIFIC_PROXY,
-        licenseSpdx = "MIT (ref)",
-        upstreamRepo = "https://github.com/9seconds/mtg",
     );
 
     val isDeviceWideVpn: Boolean get() = mode == NetworkingMode.DEVICE_WIDE_VPN
 }
 
 /**
- * Three strictly separated networking modes.
+ * Separated networking modes.
  */
 @Serializable
 enum class NetworkingMode {
     DEVICE_WIDE_VPN,
     PER_APP_SPLIT_TUNNEL,
-    APP_SPECIFIC_PROXY,
 }
 
 @Serializable
@@ -132,7 +122,6 @@ enum class ProtocolType(val label: String) {
     AMNEZIAWG("AmneziaWG"),
     OPENVPN("OpenVPN"),
     ARMAN_FASTLY("Arman/Fastly"),
-    MTPROTO("MTProto"),
     UNKNOWN("Unknown"),
 }
 
@@ -146,9 +135,6 @@ enum class TransportType(val label: String) {
     XHTTP("XHTTP/SplitHTTP"),
     H2("HTTP/2"),
     QUIC("QUIC/H3"),
-    MTPROTO_STANDARD("Standard"),
-    MTPROTO_DD("Padded (dd)"),
-    MTPROTO_EE("Fake-TLS (ee)"),
     NONE("Direct"),
 }
 
@@ -196,11 +182,4 @@ enum class TunStackMode(val singBoxValue: String, val label: String) {
     MIXED("mixed", "Mixed (TCP System + UDP gVisor)"),
     SYSTEM("system", "System (Max Speed)"),
     GVISOR("gvisor", "gVisor (Strict Isolation)"),
-}
-
-@Serializable
-enum class MtProtoSecretType {
-    STANDARD,
-    PADDED_DD,
-    FAKE_TLS_EE,
 }

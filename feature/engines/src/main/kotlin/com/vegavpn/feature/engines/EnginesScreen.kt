@@ -109,7 +109,7 @@ fun EnginesScreen(viewModel: EnginesViewModel = hiltViewModel()) {
                 Spacer(Modifier.height(4.dp))
                 MonoMetricText("v${card.version} · ${card.license}", color = ext.textMuted, fontSizeSp = 11f)
                 Spacer(Modifier.height(4.dp))
-                val modeText = stringResource(if (card.isDeviceWideVpn) DsR.string.engines_mode_vpn else DsR.string.engines_mode_app)
+                val modeText = stringResource(DsR.string.engines_mode_vpn)
                 val bridgeText = if (card.usesTunBridge) " · ${stringResource(DsR.string.engines_via_bridge)}" else ""
                 Text(
                     "$modeText$bridgeText",

@@ -15,7 +15,6 @@ enum class SmartConnectProfileType(
     val wSecurity: Float,
     val requiresFullUdp: Boolean = false,
     val excludesArman: Boolean = false,
-    val includesMtProto: Boolean = false,
     val requiresEncryptedSecurity: Boolean = false,
 ) {
     AUTO("Auto", 0.25f, 0.10f, 0.20f, 0.15f, 0.10f, 0.15f, 0.05f),
@@ -24,7 +23,6 @@ enum class SmartConnectProfileType(
     BROWSING("Browsing", 0.25f, 0.05f, 0.15f, 0.10f, 0.25f, 0.15f, 0.05f),
     DOWNLOAD("Download", 0.05f, 0.05f, 0.15f, 0.55f, 0.05f, 0.15f, 0.00f),
     PRIVACY("Privacy", 0.10f, 0.05f, 0.10f, 0.10f, 0.15f, 0.15f, 0.35f, requiresEncryptedSecurity = true),
-    TELEGRAM("Telegram", 0.35f, 0.15f, 0.20f, 0.10f, 0.10f, 0.10f, 0.00f, includesMtProto = true),
     CUSTOM("Custom", 0.25f, 0.10f, 0.20f, 0.15f, 0.10f, 0.15f, 0.05f);
 
     fun toWeights(): ScoringWeights = ScoringWeights(
@@ -139,7 +137,6 @@ data class UserSettings(
         SmartConnectProfileType.BROWSING,
         SmartConnectProfileType.DOWNLOAD,
         SmartConnectProfileType.PRIVACY,
-        SmartConnectProfileType.TELEGRAM,
     ),
 )
 

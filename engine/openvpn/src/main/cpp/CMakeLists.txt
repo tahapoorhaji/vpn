@@ -4,11 +4,12 @@ project(vega_openvpn3 LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
-# Mandatory 16 KB ELF page-size alignment + size-optimized symbol stripping
+# Mandatory 16 KB ELF page-size alignment + size-optimized dead-code stripping
+# (llvm-strip --strip-unneeded runs post-link in CI before 16 KB ELF verification)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 set(CMAKE_C_FLAGS_RELEASE "${CMAKE_C_FLAGS_RELEASE} -Os -fvisibility=hidden -ffunction-sections -fdata-sections")
 set(CMAKE_CXX_FLAGS_RELEASE "${CMAKE_CXX_FLAGS_RELEASE} -Os -fvisibility=hidden -fvisibility-inlines-hidden -ffunction-sections -fdata-sections")
-add_link_options(-Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384 -Wl,--gc-sections -Wl,--strip-debug)
+add_link_options(-Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384 -Wl,--gc-sections)
 
 set(TP_DIR ${CMAKE_CURRENT_SOURCE_DIR}/third_party)
 set(OVPN3_DIR ${TP_DIR}/openvpn3)

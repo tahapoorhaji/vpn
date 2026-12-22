@@ -32,8 +32,6 @@ object SmartConnectScorer {
         val circuitUntil = profile.circuitBrokenUntilEpochMs
         if (circuitUntil != null && circuitUntil > nowEpochMs) return false
 
-        // MTProto strictly excluded from all device-wide VPN profiles except Telegram
-        if (profile.engineId == EngineId.MTPROTO && !profileType.includesMtProto) return false
         // Gaming requires full UDP and explicitly excludes Arman VPN (RESTRICTED_PORTS)
         if (profileType.excludesArman && profile.engineId == EngineId.ARMAN_VPN) return false
         if (profileType.requiresFullUdp && CapabilityFlag.FULL_UDP !in profile.capabilityFlags) return false

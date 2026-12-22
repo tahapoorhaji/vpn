@@ -26,7 +26,6 @@ dependencies {
     api(project(":core:database"))
     api(project(":core:diagnostics"))
     api(project(":core:network"))
-    api(project(":engine:mtproto"))
     implementation(libs.snakeyaml.engine.kmp)
     implementation(libs.androidx.work.runtime.ktx)
     implementation(libs.hilt.android)

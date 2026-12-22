@@ -327,7 +327,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: engine/openvpn/src/main/jniLibs
-          key: vega-ovpn3-3.11.8-mbedtls3.6.8-static-stl-v2-${{ hashFiles('engine/openvpn/src/main/cpp/CMakeLists.txt', 'engine/openvpn/src/main/cpp/vega_openvpn3_jni.cpp') }}
+          key: vega-ovpn3-3.11.8-mbedtls3.6.8-static-stl-v3-${{ hashFiles('engine/openvpn/src/main/cpp/CMakeLists.txt', 'engine/openvpn/src/main/cpp/vega_openvpn3_jni.cpp') }}
       - name: Build OpenVPN 3 Core (static STL, 16 KB aligned)
         if: steps.cache-ovpn3.outputs.cache-hit != 'true'
         run: |
@@ -388,10 +388,21 @@ jobs:
           READELF="$LLVM_BIN/llvm-readelf"
           STRIP="$LLVM_BIN/llvm-strip"
           NM="$LLVM_BIN/llvm-nm"
+          test -x "$READELF" || { echo "ERROR: llvm-readelf missing at $READELF"; exit 1; }
+          test -x "$STRIP" || { echo "ERROR: llvm-strip missing at $STRIP"; exit 1; }
+          test -x "$NM" || { echo "ERROR: llvm-nm missing at $NM"; exit 1; }
           mkdir -p reports
           for so in $(find engine/openvpn/src/main/jniLibs -name '*.so' | sort); do
+            BEFORE_SZ=$(wc -c < "$so")
             "$STRIP" --strip-unneeded "$so"
-            "$NM" -D "$so" | grep -q "Java_com_vegavpn_engine_openvpn_OpenVpn3NativeBridge_nativeStart"
+            AFTER_SZ=$(wc -c < "$so")
+            echo "Stripped $so: ${BEFORE_SZ}B -> ${AFTER_SZ}B"
+            NM_OUT="$("$NM" -D --defined-only "$so" 2>&1)"
+            if ! printf '%s\n' "$NM_OUT" | grep -E "Java_com_vegavpn_engine_openvpn_OpenVpn3NativeBridge_nativeStart" > /dev/null; then
+              echo "ERROR: Missing OpenVPN3 JNI export in $so"
+              printf '%s\n' "$NM_OUT" | grep -E "Java_|JNI_OnLoad" || printf '%s\n' "$NM_OUT" | head -n 40
+              exit 1
+            fi
           done
           python3 scripts/verify_16kb_alignment.py $(find engine/openvpn/src/main/jniLibs -name '*.so' | sort) | tee reports/align_openvpn3.txt
           for so in $(find engine/openvpn/src/main/jniLibs -name '*.so' | sort); do
@@ -429,7 +440,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: engine/tunbridge/src/main/jniLibs
-          key: vega-tunbridge-2.21.0-api26-ndk28.2-16kb-v2
+          key: vega-tunbridge-2.21.0-api26-ndk28.2-16kb-v3
       - name: Build libhev-socks5-tunnel.so (APP_PLATFORM=android-26, 16 KB aligned)
         if: steps.cache-tunbridge.outputs.cache-hit != 'true'
         run: |
@@ -470,10 +481,22 @@ jobs:
           READELF="$LLVM_BIN/llvm-readelf"
           STRIP="$LLVM_BIN/llvm-strip"
           NM="$LLVM_BIN/llvm-nm"
+          test -x "$READELF" || { echo "ERROR: llvm-readelf missing at $READELF"; exit 1; }
+          test -x "$STRIP" || { echo "ERROR: llvm-strip missing at $STRIP"; exit 1; }
+          test -x "$NM" || { echo "ERROR: llvm-nm missing at $NM"; exit 1; }
           mkdir -p reports
           for so in $(find engine/tunbridge/src/main/jniLibs -name '*.so' | sort); do
+            BEFORE_SZ=$(wc -c < "$so")
             "$STRIP" --strip-unneeded "$so"
-            "$NM" -D "$so" | grep -q "TProxyStartService"
+            AFTER_SZ=$(wc -c < "$so")
+            echo "Stripped $so: ${BEFORE_SZ}B -> ${AFTER_SZ}B"
+            # hev-socks5-tunnel registers JNI methods dynamically via RegisterNatives inside JNI_OnLoad
+            NM_OUT="$("$NM" -D --defined-only "$so" 2>&1)"
+            if ! printf '%s\n' "$NM_OUT" | grep -E "(^|[[:space:]])JNI_OnLoad$" > /dev/null; then
+              echo "ERROR: Missing JNI_OnLoad export in $so"
+              printf '%s\n' "$NM_OUT" | head -n 40
+              exit 1
+            fi
           done
           python3 scripts/verify_16kb_alignment.py $(find engine/tunbridge/src/main/jniLibs -name '*.so' | sort) | tee reports/align_tunbridge.txt
           for so in $(find engine/tunbridge/src/main/jniLibs -name '*.so' | sort); do

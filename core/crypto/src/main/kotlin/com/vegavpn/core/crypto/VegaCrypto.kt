@@ -62,17 +62,42 @@ class TinkKeystoreCipher @Inject constructor(
         return synchronized(lock) {
             cachedAead?.let { return@synchronized it }
             AeadConfig.register()
-            val keysetHandle = AndroidKeysetManager.Builder()
-                .withSharedPref(context, KEYSET_NAME, PREF_FILE_NAME)
-                .withKeyTemplate(KeyTemplates.get("AES256_GCM"))
-                .withMasterKeyUri(MASTER_KEY_URI)
-                .build()
-                .keysetHandle
-            val created = keysetHandle.getPrimitive(RegistryConfiguration.get(), Aead::class.java)
+            val handle = runCatching {
+                buildKeysetHandle(useKeystore = true)
+            }.recoverCatching { firstErr ->
+                // OEM Android Keystore recovery (MIUI/HyperOS/Samsung/backup restore):
+                // clear corrupted keyset prefs and regenerate cleanly rather than crashing on startup.
+                android.util.Log.w("VegaCrypto", "Keystore keyset failed (${firstErr::class.java.simpleName}); resetting keyset prefs")
+                context.getSharedPreferences(PREF_FILE_NAME, Context.MODE_PRIVATE).edit().clear().commit()
+                runCatching {
+                    val ks = java.security.KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+                    if (ks.containsAlias(KEYSET_ALIAS)) ks.deleteEntry(KEYSET_ALIAS)
+                }
+                buildKeysetHandle(useKeystore = true)
+            }.recoverCatching { secondErr ->
+                // Final device-bound fallback strictly if hardware Keystore daemon is broken on this ROM.
+                android.util.Log.e("VegaCrypto", "AndroidKeyStore unavailable (${secondErr::class.java.simpleName}); falling back to app-private Tink keyset")
+                context.getSharedPreferences(FALLBACK_PREF_FILE_NAME, Context.MODE_PRIVATE).edit().apply()
+                buildKeysetHandle(useKeystore = false)
+            }.getOrThrow()
+            val created = handle.getPrimitive(RegistryConfiguration.get(), Aead::class.java)
             cachedAead = created
             created
         }
     }
+
+    private fun buildKeysetHandle(useKeystore: Boolean) = AndroidKeysetManager.Builder()
+        .apply {
+            if (useKeystore) {
+                withSharedPref(context, KEYSET_NAME, PREF_FILE_NAME)
+                withMasterKeyUri(MASTER_KEY_URI)
+            } else {
+                withSharedPref(context, FALLBACK_KEYSET_NAME, FALLBACK_PREF_FILE_NAME)
+            }
+        }
+        .withKeyTemplate(KeyTemplates.get("AES256_GCM"))
+        .build()
+        .keysetHandle
 
     override fun encrypt(plaintext: ByteArray, associatedData: ByteArray): ByteArray {
         return aead().encrypt(plaintext, associatedData)
@@ -90,8 +115,18 @@ class TinkKeystoreCipher @Inject constructor(
         val file = File(context.noBackupFilesDir, DB_KEY_FILE)
         return synchronized(lock) {
             if (file.exists()) {
-                val enc = file.readBytes()
-                decrypt(enc, DB_KEY_AAD)
+                runCatching {
+                    val enc = file.readBytes()
+                    decrypt(enc, DB_KEY_AAD)
+                }.getOrElse {
+                    // Keystore key rotated/reset on OEM ROM — rotate passphrase file cleanly
+                    val raw = ByteArray(32)
+                    SecureRandom().nextBytes(raw)
+                    val enc = encrypt(raw, DB_KEY_AAD)
+                    file.parentFile?.mkdirs()
+                    file.writeBytes(enc)
+                    raw
+                }
             } else {
                 val raw = ByteArray(32)
                 SecureRandom().nextBytes(raw)
@@ -106,7 +141,10 @@ class TinkKeystoreCipher @Inject constructor(
     companion object {
         private const val KEYSET_NAME = "vega_master_aead_keyset"
         private const val PREF_FILE_NAME = "vega_tink_keyset_store"
-        private const val MASTER_KEY_URI = "android-keystore://vega_vpn_master_key_v1"
+        private const val FALLBACK_KEYSET_NAME = "vega_local_aead_keyset_fb"
+        private const val FALLBACK_PREF_FILE_NAME = "vega_tink_keyset_store_fb"
+        private const val KEYSET_ALIAS = "vega_vpn_master_key_v1"
+        private const val MASTER_KEY_URI = "android-keystore://$KEYSET_ALIAS"
         private const val DB_KEY_FILE = "vega_db_passphrase.tink"
         private val DB_KEY_AAD = "vega-sqlcipher-db-v1".toByteArray(StandardCharsets.UTF_8)
     }

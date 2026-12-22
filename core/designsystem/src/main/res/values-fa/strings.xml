@@ -59,17 +59,15 @@
     <string name="action_favorite">علاقه‌مندی</string>
 
     <!-- Onboarding -->
-    <string name="onboarding_modes_title">سه حالت کاملاً مجزا</string>
+    <string name="onboarding_modes_title">دو حالت کاملاً مجزا</string>
     <string name="onboarding_mode_vpn">• تونل سراسری دستگاه (sing-box، Xray، OpenVPN 3، WG/AmneziaWG، Arman VPN)</string>
     <string name="onboarding_mode_split">• مسیریابی تفکیکی برنامه‌ها (فهرست مجاز/مسدود اندروید)</string>
-    <string name="onboarding_mode_mtproto">• پروکسی تلگرام MTProto (فقط مخصوص تلگرام — VPN سراسری نیست)</string>
     <string name="onboarding_privacy_note">صفر تبلیغات · صفر ردیابی · رمزنگاری سخت‌افزاری Keystore + Tink + SQLCipher</string>
     <string name="onboarding_start">شروع استفاده</string>
 
     <!-- Servers -->
     <string name="servers_search_hint">جست‌وجوی نام، آدرس یا موتور…</string>
-    <string name="servers_tab_vpn">VPN (%1$d)</string>
-    <string name="servers_tab_mtproto">تلگرام MTProto (%1$d)</string>
+    <string name="servers_tab_vpn">سرورهای VPN (%1$d)</string>
     <string name="servers_subscriptions">اشتراک‌ها</string>
     <string name="servers_needs_creds">نیازمند اعتبارنامه</string>
     <string name="servers_restricted_ports">پورت محدود</string>
@@ -79,10 +77,6 @@
     <string name="servers_filter_all">همه</string>
     <string name="servers_filter_favorites">منتخب‌ها</string>
     <string name="servers_empty_filtered">هیچ سروری مطابق جست‌وجو یا فیلتر فعلی پیدا نشد.</string>
-    <string name="mtproto_badge_warning">پروکسی اختصاصی اپلیکیشن (فقط تلگرام) — VPN سراسری دستگاه نیست</string>
-    <string name="mtproto_open_telegram">باز کردن در تلگرام</string>
-    <string name="mtproto_empty_title">پروکسی MTProto وجود ندارد</string>
-    <string name="mtproto_empty_desc">لینک‌های tg://proxy یا t.me/proxy را از مرکز افزودن کانفیگ وارد کنید.</string>
 
     <!-- Server Details -->
     <string name="details_loading">در حال بارگذاری سرور…</string>
@@ -98,7 +92,7 @@
 
     <!-- Importer -->
     <string name="import_title">مرکز افزودن کانفیگ</string>
-    <string name="import_subtitle">تشخیص خودکار VLESS، VMess، Trojan، SS/SS-2022، Hysteria2، TUIC، AnyTLS، SOCKS5، HTTP، OpenVPN (.ovpn)، WireGuard، AmneziaWG، Clash YAML، بسته‌های Base64، آرشیو ZIP امن و MTProto تلگرام.</string>
+    <string name="import_subtitle">تشخیص خودکار VLESS، VMess، Trojan، SS/SS-2022، Hysteria2، TUIC، AnyTLS، SOCKS5، HTTP، OpenVPN (.ovpn)، WireGuard، AmneziaWG، Clash YAML، بسته‌های Base64 و آرشیو ZIP امن.</string>
     <string name="import_paste">چسباندن</string>
     <string name="import_file_zip">فایل / ZIP</string>
     <string name="import_qr">QR</string>
@@ -106,7 +100,7 @@
     <string name="import_scan_gallery">انتخاب از گالری</string>
     <string name="import_close_camera">بستن دوربین</string>
     <string name="import_raw_title">واردکردن لینک / کانفیگ / Base64 / YAML</string>
-    <string name="import_raw_hint">vless://… | .ovpn | WireGuard / AWG .conf | tg://proxy</string>
+    <string name="import_raw_hint">vless://… | .ovpn | WireGuard / AWG .conf</string>
     <string name="import_submit">افزودن و مسیریابی خودکار</string>
     <string name="import_sub_title">افزودن لینک اشتراک</string>
     <string name="import_sub_label">نام</string>
@@ -186,7 +180,6 @@
     <string name="engines_title">کتابخانه موتورها</string>
     <string name="engines_subtitle">تمام موتورها مالکیت یکتای VegaVpnService را به اشتراک می‌گذارند. موتورهای غیرفعال ۰٪ CPU و صفر فرآیند مقیم مصرف می‌کنند.</string>
     <string name="engines_mode_vpn">VPN سراسری دستگاه</string>
-    <string name="engines_mode_app">پروکسی اختصاصی برنامه (تلگرام)</string>
     <string name="engines_via_bridge">از طریق hev-socks5-tunnel</string>
 
     <!-- Diagnostics -->
@@ -236,7 +229,14 @@
 
     <!-- About & Licenses -->
     <string name="about_title">درباره برنامه و مجوزهای متن‌باز</string>
-    <string name="about_subtitle">VEGA VPN v2.0.0 · صفر تبلیغات · صفر ردیابی · ذخیره‌سازی محلی رمزنگاری‌شده</string>
+    <string name="about_subtitle">VEGA VPN v2.1.0 · صفر تبلیغات · صفر ردیابی · ذخیره‌سازی محلی رمزنگاری‌شده</string>
+
+    <!-- Offline Crash Forensics -->
+    <string name="crash_banner_title">خطای نشست قبلی شناسایی شد</string>
+    <string name="crash_banner_desc">گزارش پالایش‌شده و آفلاین به‌صورت محلی ذخیره شد. هیچ داده‌ای از دستگاه شما خارج نمی‌شود.</string>
+    <string name="crash_copy_log">کپی گزارش کرش</string>
+    <string name="crash_clear_log">پاک‌سازی</string>
+    <string name="crash_copied_toast">گزارش پالایش‌شده کرش کپی شد</string>
 
     <!-- Version 2 Controls, Core Picker & Engine Tuning -->
     <string name="toast_copied">در کلیپ‌بورد کپی شد</string>
@@ -260,6 +260,9 @@
     <string name="settings_ovpn_legacy_comp">فشرده‌سازی نامتقارن قدیمی OpenVPN</string>
 
     <!-- Hub Menu -->
+    <string name="hub_group_routing">مسیریابی و موتورها</string>
+    <string name="hub_group_security">امنیت و عیب‌یابی</string>
+    <string name="hub_group_system">سیستم</string>
     <string name="hub_import_title">افزودن جامع کانفیگ</string>
     <string name="hub_sub_title">اشتراک‌ها</string>
     <string name="hub_arman_title">حساب Arman VPN</string>
@@ -273,7 +276,7 @@
     <string name="hub_import_desc">کلیپ‌بورد، متن، دوربین QR، پوشه، ZIP امن</string>
     <string name="hub_sub_desc">لینک‌های رمزنگاری‌شده، سهمیه و همگام‌سازی</string>
     <string name="hub_arman_desc">نشست حساب موزیلا و پورت‌های محدود</string>
-    <string name="hub_engines_desc">sing-box، Xray، OpenVPN 3، WG/AWG، Arman، MTProto</string>
+    <string name="hub_engines_desc">sing-box، Xray، OpenVPN 3، WG/AWG، Arman</string>
     <string name="hub_vault_desc">اسرار سخت‌افزاری Keystore + Tink AES256_GCM</string>
     <string name="hub_stats_desc">نمودارهای پهنای باند، تأخیر و موتورها (Vico)</string>
     <string name="hub_history_desc">تاریخچه کامل نشست‌ها و حجم مصرفی</string>

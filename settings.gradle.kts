@@ -42,7 +42,6 @@ include(
     ":engine:openvpn",
     ":engine:amneziawg",
     ":engine:arman",
-    ":engine:mtproto",
     // Feature modules
     ":feature:dashboard",
     ":feature:servers",

@@ -22,12 +22,20 @@ data class NetworkSnapshot(
     val hasValidatedInternet: Boolean = false,
 )
 
+/**
+ * Modern, OEM-safe ConnectivityMonitor avoiding deprecated `allNetworks` calls.
+ * Wraps every Android ConnectivityManager call safely against SecurityException /
+ * TooManyRequestsException on Android 11–16 devices.
+ */
 @Singleton
 class VegaNetworkMonitor @Inject constructor(
     @ApplicationContext context: Context,
 ) {
     private val connectivityManager =
-        context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+
+    @Volatile
+    private var lastNonVpnNetwork: Network? = null
 
     private val _snapshot = MutableStateFlow(readCurrent())
     val snapshot: StateFlow<NetworkSnapshot> = _snapshot.asStateFlow()
@@ -37,26 +45,34 @@ class VegaNetworkMonitor @Inject constructor(
 
     private val callback = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(network: Network) {
+            lastNonVpnNetwork = network
             _snapshot.value = readCurrent()
         }
 
         override fun onLost(network: Network) {
+            if (lastNonVpnNetwork == network) {
+                lastNonVpnNetwork = null
+            }
             _snapshot.value = readCurrent()
         }
 
         override fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) {
+            if (networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)) {
+                lastNonVpnNetwork = network
+            }
             _snapshot.value = readCurrent()
         }
     }
 
     fun start() {
         if (registered) return
+        val cm = connectivityManager ?: return
         runCatching {
             val req = NetworkRequest.Builder()
                 .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
                 .addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
                 .build()
-            connectivityManager.registerNetworkCallback(req, callback)
+            cm.registerNetworkCallback(req, callback)
             registered = true
             _snapshot.value = readCurrent()
         }
@@ -64,42 +80,66 @@ class VegaNetworkMonitor @Inject constructor(
 
     fun stop() {
         if (!registered) return
+        val cm = connectivityManager ?: return
         runCatching {
-            connectivityManager.unregisterNetworkCallback(callback)
+            cm.unregisterNetworkCallback(callback)
         }
         registered = false
     }
 
     fun findNonVpnUnderlyingNetworks(): Array<Network> {
+        val cm = connectivityManager ?: return emptyArray()
         return runCatching {
-            connectivityManager.allNetworks.filter { net ->
-                val caps = connectivityManager.getNetworkCapabilities(net) ?: return@filter false
-                caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+            val candidates = mutableListOf<Network>()
+            cm.activeNetwork?.let { net ->
+                val caps = cm.getNetworkCapabilities(net)
+                if (caps != null &&
+                    caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
                     caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
-            }.toTypedArray()
+                ) {
+                    candidates.add(net)
+                }
+            }
+            lastNonVpnNetwork?.let { net ->
+                if (net !in candidates) {
+                    val caps = cm.getNetworkCapabilities(net)
+                    if (caps != null &&
+                        caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                        caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
+                    ) {
+                        candidates.add(net)
+                    }
+                }
+            }
+            candidates.toTypedArray()
         }.getOrDefault(emptyArray())
     }
 
     fun readCurrent(): NetworkSnapshot {
-        val networks = findNonVpnUnderlyingNetworks()
-        val chosen = networks.firstOrNull { net ->
-            val caps = connectivityManager.getNetworkCapabilities(net)
-            caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
-        } ?: networks.firstOrNull() ?: return NetworkSnapshot()
+        val cm = connectivityManager ?: return NetworkSnapshot()
+        return runCatching {
+            val networks = findNonVpnUnderlyingNetworks()
+            val chosen = networks.firstOrNull { net ->
+                val caps = cm.getNetworkCapabilities(net)
+                caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
+            } ?: networks.firstOrNull() ?: cm.activeNetwork?.takeIf { net ->
+                cm.getNetworkCapabilities(net)?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
+            } ?: return@runCatching NetworkSnapshot()
 
-        val caps = connectivityManager.getNetworkCapabilities(chosen) ?: return NetworkSnapshot()
-        val transport = when {
-            caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> "Wi-Fi"
-            caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> "Ethernet"
-            caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> "Cellular"
-            else -> "Other"
-        }
-        return NetworkSnapshot(
-            isAvailable = true,
-            isMetered = !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED),
-            transportLabel = transport,
-            activeNetworkHandle = chosen.networkHandle,
-            hasValidatedInternet = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED),
-        )
+            val caps = cm.getNetworkCapabilities(chosen) ?: return@runCatching NetworkSnapshot()
+            val transport = when {
+                caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> "Wi-Fi"
+                caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> "Ethernet"
+                caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> "Cellular"
+                else -> "Other"
+            }
+            NetworkSnapshot(
+                isAvailable = true,
+                isMetered = !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED),
+                transportLabel = transport,
+                activeNetworkHandle = runCatching { chosen.networkHandle }.getOrNull(),
+                hasValidatedInternet = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED),
+            )
+        }.getOrDefault(NetworkSnapshot())
     }
 }

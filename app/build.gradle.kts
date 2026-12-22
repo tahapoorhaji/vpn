@@ -162,7 +162,6 @@ dependencies {
     implementation(project(":engine:openvpn"))
     implementation(project(":engine:amneziawg"))
     implementation(project(":engine:arman"))
-    implementation(project(":engine:mtproto"))
 
     implementation(project(":feature:dashboard"))
     implementation(project(":feature:servers"))
