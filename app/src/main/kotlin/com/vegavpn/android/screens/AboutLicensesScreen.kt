@@ -44,7 +44,7 @@ fun AboutLicensesScreen() {
                 VegaSkeletonCard(height = VegaTokens.MinTouchTarget * 2)
             } else {
                 LibrariesContainer(
-                    libraries = { libs },
+                    libraries = libs,
                     modifier = Modifier.fillMaxSize(),
                 )
             }

@@ -150,7 +150,8 @@ class VegaInstrumentedTests {
         val scenario = androidx.test.core.app.ActivityScenario.launch(MainActivity::class.java)
         try {
             Thread.sleep(4500L)
-            assertEquals("Expected zero offline crash report after cold start", false, recorder.hasLastCrashLog())
+            val crashLog = recorder.readLastCrashLog()
+            assertTrue("Expected zero offline crash report after cold start, found:\n$crashLog", crashLog.isNullOrBlank())
         } finally {
             scenario.close()
         }
