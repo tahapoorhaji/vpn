@@ -2,11 +2,13 @@
     <string name="brand_name">VEGA VPN</string>
     <string name="brand_tagline">هاب جامع و متن‌باز VPN و پروکسی</string>
 
+    <!-- Navigation -->
     <string name="nav_dashboard">داشبورد</string>
     <string name="nav_servers">سرورها</string>
     <string name="nav_smart">اتصال هوشمند</string>
     <string name="nav_hub">مرکز ابزار</string>
 
+    <!-- Connection Status -->
     <string name="status_unprotected">محافظت‌نشده</string>
     <string name="status_protected">محافظت‌شده</string>
     <string name="status_connecting">در حال اتصال</string>
@@ -16,19 +18,245 @@
     <string name="status_waiting_network">در انتظار شبکه</string>
     <string name="status_disconnecting">در حال قطع</string>
     <string name="status_error">نیازمند توجه</string>
+    <string name="network_offline">آفلاین</string>
+    <string name="network_checking">در حال بررسی…</string>
 
     <string name="orb_tap_connect">برای اتصال هوشمند لمس کنید</string>
     <string name="orb_tap_disconnect">برای قطع اتصال لمس کنید</string>
     <string name="orb_tap_cancel">برای لغو لمس کنید</string>
 
+    <!-- Verification 3-State -->
+    <string name="verify_unverified">تأییدنشده</string>
+    <string name="verify_network_reachable">قابل‌دسترس</string>
+    <string name="verify_protocol_validated">پروتکل تأییدشد</string>
+    <string name="verify_tunnel_verified">تونل تأییدشد</string>
+    <string name="metric_na">ناموجود</string>
+
+    <!-- Telemetry & Dashboard -->
     <string name="telemetry_download">دانلود</string>
     <string name="telemetry_upload">آپلود</string>
     <string name="telemetry_duration">مدت</string>
     <string name="telemetry_total">حجم نشست</string>
-
     <string name="recent_verified">سرورهای تأییدشده اخیر</string>
-    <string name="no_servers_yet">هنوز سروری وارد نشده است. برای افزودن کانفیگ، کد QR یا اشتراک، به بخش وارد کردن بروید.</string>
+    <string name="nodes_count">%1$d سرور</string>
+    <string name="verified_tun_rtt">تأخیر تأییدشده تونل: %1$d ms</string>
+    <string name="no_servers_title">هنوز سروری وجود ندارد</string>
+    <string name="no_servers_yet">برای شروع، کانفیگ، کد QR، پوشه، فایل ZIP یا لینک اشتراک خود را وارد کنید.</string>
     <string name="quick_import">افزودن کانفیگ</string>
+    <string name="live_speed_title">سرعت لحظه‌ای</string>
+
+    <!-- Common Actions -->
+    <string name="action_save">ذخیره</string>
+    <string name="action_cancel">لغو</string>
+    <string name="action_close">بستن</string>
+    <string name="action_delete">حذف</string>
+    <string name="action_clear">پاک‌سازی</string>
+    <string name="action_connect">اتصال</string>
+    <string name="action_refresh">به‌روزرسانی</string>
+    <string name="action_copy">کپی</string>
+    <string name="action_export">خروجی</string>
+    <string name="action_restore">بازیابی</string>
+    <string name="action_favorite">علاقه‌مندی</string>
+
+    <!-- Onboarding -->
+    <string name="onboarding_modes_title">سه حالت کاملاً مجزا</string>
+    <string name="onboarding_mode_vpn">• تونل سراسری دستگاه (sing-box، Xray، OpenVPN 3، WG/AmneziaWG، Arman VPN)</string>
+    <string name="onboarding_mode_split">• مسیریابی تفکیکی برنامه‌ها (فهرست مجاز/مسدود اندروید)</string>
+    <string name="onboarding_mode_mtproto">• پروکسی تلگرام MTProto (فقط مخصوص تلگرام — VPN سراسری نیست)</string>
+    <string name="onboarding_privacy_note">صفر تبلیغات · صفر ردیابی · رمزنگاری سخت‌افزاری Keystore + Tink + SQLCipher</string>
+    <string name="onboarding_start">شروع استفاده</string>
+
+    <!-- Servers -->
+    <string name="servers_search_hint">جست‌وجوی نام، آدرس یا موتور…</string>
+    <string name="servers_tab_vpn">VPN (%1$d)</string>
+    <string name="servers_tab_mtproto">تلگرام MTProto (%1$d)</string>
+    <string name="servers_subscriptions">اشتراک‌ها</string>
+    <string name="servers_needs_creds">نیازمند اعتبارنامه</string>
+    <string name="servers_restricted_ports">پورت محدود</string>
+    <string name="servers_sort_latency">تأخیر</string>
+    <string name="servers_sort_name">نام</string>
+    <string name="servers_sort_reliability">پایداری</string>
+    <string name="servers_filter_all">همه</string>
+    <string name="servers_filter_favorites">منتخب‌ها</string>
+    <string name="servers_empty_filtered">هیچ سروری مطابق جست‌وجو یا فیلتر فعلی پیدا نشد.</string>
     <string name="mtproto_badge_warning">پروکسی اختصاصی اپلیکیشن (فقط تلگرام) — VPN سراسری دستگاه نیست</string>
+    <string name="mtproto_open_telegram">باز کردن در تلگرام</string>
+    <string name="mtproto_empty_title">پروکسی MTProto وجود ندارد</string>
+    <string name="mtproto_empty_desc">لینک‌های tg://proxy یا t.me/proxy را از مرکز افزودن کانفیگ وارد کنید.</string>
+
+    <!-- Server Details -->
+    <string name="details_loading">در حال بارگذاری سرور…</string>
+    <string name="details_verification">وضعیت تأیید: %1$s</string>
+    <string name="details_overrides">تنظیمات اختصاصی</string>
+    <string name="details_display_name">نام نمایشی</string>
+    <string name="details_custom_dns">DNS اختصاصی (اختیاری)</string>
+    <string name="details_mtu">MTU (۱۲۸۰ تا ۱۵۰۰)</string>
+    <string name="details_qr">کد QR</string>
+    <string name="details_qr_desc">کد QR آفلاین برای اشتراک‌گذاری</string>
+    <string name="details_saved">تنظیمات سرور ذخیره شد.</string>
+    <string name="details_metrics_line">تأخیر: %1$s · جیتر: %2$s · افت بسته: %3$s</string>
+
+    <!-- Importer -->
+    <string name="import_title">مرکز افزودن کانفیگ</string>
+    <string name="import_subtitle">تشخیص خودکار VLESS، VMess، Trojan، SS/SS-2022، Hysteria2، TUIC، AnyTLS، SOCKS5، HTTP، OpenVPN (.ovpn)، WireGuard، AmneziaWG، Clash YAML، بسته‌های Base64، آرشیو ZIP امن و MTProto تلگرام.</string>
+    <string name="import_paste">چسباندن</string>
+    <string name="import_file_zip">فایل / ZIP</string>
+    <string name="import_qr">QR</string>
+    <string name="import_folder">افزودن پوشه (DocumentTree)</string>
+    <string name="import_scan_gallery">انتخاب از گالری</string>
+    <string name="import_close_camera">بستن دوربین</string>
+    <string name="import_raw_title">واردکردن لینک / کانفیگ / Base64 / YAML</string>
+    <string name="import_raw_hint">vless://… | .ovpn | WireGuard / AWG .conf | tg://proxy</string>
+    <string name="import_submit">افزودن و مسیریابی خودکار</string>
+    <string name="import_sub_title">افزودن لینک اشتراک</string>
+    <string name="import_sub_label">نام</string>
+    <string name="import_sub_url">آدرس HTTPS اشتراک</string>
+    <string name="import_sub_submit">ذخیره و همگام‌سازی</string>
+    <string name="import_drop_hint">نکته: می‌توانید متن یا لینک کانفیگ را مستقیماً روی این کادر بکشید و رها کنید.</string>
+    <string name="import_busy">در حال پردازش و رمزنگاری در SQLCipher…</string>
+    <string name="import_report_title">گزارش واردسازی</string>
+    <string name="import_report_summary">یافت‌شده=%1$d · ذخیره‌شده=%2$d · تکراری=%3$d · ناموفق=%4$d · %5$dms</string>
+
+    <!-- Subscriptions -->
+    <string name="sub_title">اشتراک‌ها</string>
+    <string name="sub_name_hint">نام</string>
+    <string name="sub_url_hint">لینک اشتراک (رمزنگاری‌شده در حافظه)</string>
+    <string name="sub_wifi_only">به‌روزرسانی خودکار فقط روی Wi-Fi (۶ ساعت)</string>
+    <string name="sub_add_sync">افزودن و همگام‌سازی</string>
+    <string name="sub_empty_title">اشتراکی ثبت نشده است</string>
+    <string name="sub_empty_desc">برای ذخیره امن و همگام‌سازی خودکار بدون حذف تنظیمات شخصی، یک لینک HTTPS اضافه کنید.</string>
+    <string name="sub_status_line">%1$d سرور · HTTP %2$s · %3$dms</string>
+    <string name="sub_quota_line">سهمیه: %1$s / %2$s GB</string>
+    <string name="sub_delete_title">حذف اشتراک؟</string>
+    <string name="sub_delete_desc">اشتراک «%1$s» و سرورهای همگام‌شده با آن از حافظه محلی حذف می‌شوند.</string>
+
+    <!-- Vault -->
+    <string name="vault_title">گاوصندوق اعتبارنامه‌ها</string>
+    <string name="vault_subtitle">رمزنگاری‌شده با Android Keystore و Google Tink AES256_GCM. اعتبارنامه‌ها کاملاً اختیاری هستند و هرگز به‌صورت خودکار بین سرورهای نامرتبط استفاده نمی‌شوند.</string>
+    <string name="vault_label_hint">نام پروفایل</string>
+    <string name="vault_user_hint">نام کاربری / حساب</string>
+    <string name="vault_pass_hint">رمز عبور / گذرواژه</string>
+    <string name="vault_seal">ذخیره امن در گاوصندوق</string>
+    <string name="vault_empty_title">گاوصندوق خالی است</string>
+    <string name="vault_empty_desc">اطلاعات ورود OpenVPN یا توکن‌ها را در فضای رمزنگاری‌شده سخت‌افزاری ذخیره کنید.</string>
+    <string name="vault_meta_line">%1$s · کاربر=%2$s · %3$d متصل</string>
+    <string name="vault_biometric_note">محافظت‌شده با Android Keystore سخت‌افزاری (StrongBox / TEE) و پشتیبانی از BiometricPrompt هنگام نمایش.</string>
+    <string name="vault_delete_title">حذف اعتبارنامه؟</string>
+    <string name="vault_delete_desc">اعتبارنامه «%1$s» از گاوصندوق حذف شود؟ %2$d سرور متصل به‌عنوان نیازمند اعتبارنامه علامت‌گذاری می‌شوند.</string>
+
+    <!-- Arman VPN -->
+    <string name="arman_title">حساب Arman VPN</string>
+    <string name="arman_distinction_title">تفاوت سرویس‌ها</string>
     <string name="arman_disclaimer">Arman VPN یک کلاینت غیررسمی متن‌باز است که ترافیک HTTP/1.1، H2 و H3 را از طریق CDN موزیلا/Fastly با حساب کاربری موزیلا (سهمیه ۵۰ گیگابایت ماهانه و پورت‌های محدود) مسیریابی می‌کند و با Mozilla VPN پولی و پروکسی مرورگر فایرفاکس متفاوت است.</string>
+    <string name="arman_ports_note">TCP: 80, 443, 8080, 8443 | UDP: 80, 443, 3478, 8080, 8443, 49152–65534</string>
+    <string name="arman_gaming_excluded">به‌صورت خودکار از پروفایل Gaming در اتصال هوشمند حذف می‌شود.</string>
+    <string name="arman_signed_in">توکن نشست موزیلا در گاوصندوق ذخیره شده است</string>
+    <string name="arman_signed_out">وارد نشده‌اید (توکنی ذخیره نشده)</string>
+    <string name="arman_token_label">توکن OAuth / نشست حساب موزیلا</string>
+    <string name="arman_seal_token">ثبت امن توکن در گاوصندوق</string>
+    <string name="arman_sign_out">خروج</string>
+    <string name="arman_saved_msg">توکن نشست در Android Keystore + Tink Vault مهروموم شد.</string>
+    <string name="arman_cleared_msg">توکن حساب موزیلا از گاوصندوق حذف شد.</string>
+
+    <!-- Smart Connect -->
+    <string name="smart_subtitle">رتبه‌بندی ۷ مرحله‌ای پروتکل‌محور با حداقل ۶۰ ثانیه ماندگاری، هیسترزیس ۲۰٪ و مدل سه‌وضعیتی.</string>
+    <string name="smart_run_benchmark">اجرای محک زنده</string>
+    <string name="smart_no_candidates">هیچ سرور قابل‌دسترسی مطابق این پروفایل یافت نشد</string>
+    <string name="smart_ranked_count">%1$d سرور رتبه‌بندی شد</string>
+    <string name="smart_weight_latency">تأخیر</string>
+    <string name="smart_weight_jitter">جیتر</string>
+    <string name="smart_weight_loss">افت بسته</string>
+    <string name="smart_weight_throughput">پهنای باند</string>
+    <string name="smart_weight_security">امنیت</string>
+    <string name="smart_empty_title">هنوز محک زنده‌ای اجرا نشده</string>
+    <string name="smart_empty_desc">برای بررسی سبک و پروتکل‌محور سرورها (بدون باز کردن تونل هم‌زمان) دکمه محک زنده را بزنید.</string>
+
+    <!-- Statistics & History -->
+    <string name="stats_title">آمار و نمودارها</string>
+    <string name="stats_downlink_title">سرعت لحظه‌ای دانلود (KB/s)</string>
+    <string name="stats_latency_title">تاریخچه تأخیر نشست‌ها (ms)</string>
+    <string name="stats_engine_title">تعداد نشست به تفکیک موتور</string>
+    <string name="stats_current_rate">فعلی ↓ %1$d KB/s · ↑ %2$d KB/s</string>
+    <string name="stats_no_chart_data">برای پرشدن نمودارهای واقعی پهنای باند و تأخیر، به یک سرور متصل شوید.</string>
+    <string name="history_title">تاریخچه اتصالات</string>
+    <string name="history_empty_title">هنوز نشستی ثبت نشده است</string>
+    <string name="history_empty_desc">تمام اتصالات واقعی با حجم داده و دلیل قطع، به‌صورت محلی ثبت می‌شوند.</string>
+
+    <!-- Engine Library -->
+    <string name="engines_title">کتابخانه موتورها</string>
+    <string name="engines_subtitle">تمام موتورها مالکیت یکتای VegaVpnService را به اشتراک می‌گذارند. موتورهای غیرفعال ۰٪ CPU و صفر فرآیند مقیم مصرف می‌کنند.</string>
+    <string name="engines_mode_vpn">VPN سراسری دستگاه</string>
+    <string name="engines_mode_app">پروکسی اختصاصی برنامه (تلگرام)</string>
+    <string name="engines_via_bridge">از طریق hev-socks5-tunnel</string>
+
+    <!-- Diagnostics -->
+    <string name="diag_title">عیب‌یابی و تست نشت</string>
+    <string name="diag_run_leak">اجرای تست نشت IP / DNS</string>
+    <string name="diag_testing">در حال تست…</string>
+    <string name="diag_copy_bundle">کپی گزارش</string>
+    <string name="diag_crashes_title">گزارش کرش‌های آفلاین (%1$d)</string>
+    <string name="diag_logs_title">لاگ‌های پالایش‌شده زنده (%1$d)</string>
+    <string name="diag_logs_empty">هنوز لاگ عیب‌یابی ثبت نشده است.</string>
+    <string name="diag_ipv6_blocked">مسدود / ناموجود</string>
+    <string name="diag_ok">تأیید (%1$d ms)</string>
+    <string name="diag_failed">ناموفق</string>
+
+    <!-- Settings -->
+    <string name="settings_title">تنظیمات</string>
+    <string name="settings_lang_theme">زبان و ظاهر</string>
+    <string name="settings_reduced_motion">حالت کاهش انیمیشن</string>
+    <string name="settings_security">امنیت و شبکه</string>
+    <string name="settings_kill_switch">کیل‌سوئیچ (مسدودسازی هنگام جابه‌جایی)</string>
+    <string name="settings_block_ipv6">مسدودسازی IPv6 در تونل‌های فقط IPv4</string>
+    <string name="settings_bypass_lan">عبور مستقیم شبکه محلی (LAN)</string>
+    <string name="settings_auto_reconnect">اتصال مجدد خودکار هنگام قطع</string>
+    <string name="settings_connect_boot">اتصال هنگام روشن‌شدن دستگاه (اختیاری)</string>
+    <string name="settings_always_on">Always-On / قفل سیستمی</string>
+    <string name="settings_battery_guide">راهنمای باتری</string>
+    <string name="settings_dns_split">DNS و تفکیک برنامه‌ها</string>
+    <string name="settings_primary_dns">DNS اصلی</string>
+    <string name="settings_prefer_doh">اولویت DNS-over-HTTPS (DoH)</string>
+    <string name="settings_packages_hint">نام پکیج برنامه‌ها (هر خط یکی)</string>
+    <string name="settings_backup_title">پشتیبان رمزنگاری‌شده (.vegabak)</string>
+    <string name="settings_passphrase_hint">گذرواژه (حداقل ۸ کاراکتر)</string>
+    <string name="settings_backup_short_pass">گذرواژه باید حداقل ۸ کاراکتر باشد</string>
+    <string name="settings_backup_saved">پشتیبان رمزنگاری‌شده (.vegabak) ذخیره شد</string>
+    <string name="settings_backup_restored">%1$d سرور از پشتیبان رمزنگاری‌شده بازیابی شد</string>
+    <string name="settings_backup_export_failed">خطا در خروجی: %1$s</string>
+    <string name="settings_backup_restore_failed">خطا در بازیابی: %1$s</string>
+    <string name="settings_backup_read_error">خواندن فایل پشتیبان ممکن نشد</string>
+    <string name="settings_theme_dark">تاریک</string>
+    <string name="settings_theme_light">روشن</string>
+    <string name="settings_theme_system">سیستم</string>
+    <string name="settings_split_disabled">غیرفعال</string>
+    <string name="settings_split_allowlist">فقط مجازها</string>
+    <string name="settings_split_denylist">مسدودکردن فهرست</string>
+    <string name="settings_about_title">درباره برنامه و حریم خصوصی بدون ردیابی</string>
+    <string name="settings_about_body">VEGA VPN · هاب محلی و رمزنگاری‌شده.\nصفر تبلیغات · صفر آنالیتیکس · صفر ردیابی · صفر Firebase · بدون نیاز به حساب ابری. تمام کانفیگ‌ها، اعتبارنامه‌ها و لاگ‌ها فقط روی دستگاه شما می‌مانند.</string>
+
+    <!-- About & Licenses -->
+    <string name="about_title">درباره برنامه و مجوزهای متن‌باز</string>
+    <string name="about_subtitle">VEGA VPN v1.0.0 · صفر تبلیغات · صفر ردیابی · ذخیره‌سازی محلی رمزنگاری‌شده</string>
+
+    <!-- Hub Menu -->
+    <string name="hub_import_title">افزودن جامع کانفیگ</string>
+    <string name="hub_sub_title">اشتراک‌ها</string>
+    <string name="hub_arman_title">حساب Arman VPN</string>
+    <string name="hub_engines_title">کتابخانه موتورها</string>
+    <string name="hub_vault_title">گاوصندوق اعتبارنامه‌ها</string>
+    <string name="hub_stats_title">آمار و نمودارها</string>
+    <string name="hub_history_title">تاریخچه اتصالات</string>
+    <string name="hub_diag_title">عیب‌یابی و کرش‌ها</string>
+    <string name="hub_settings_title">تنظیمات و پشتیبان</string>
+    <string name="hub_about_title">درباره و مجوزها</string>
+    <string name="hub_import_desc">کلیپ‌بورد، متن، دوربین QR، پوشه، ZIP امن</string>
+    <string name="hub_sub_desc">لینک‌های رمزنگاری‌شده، سهمیه و همگام‌سازی</string>
+    <string name="hub_arman_desc">نشست حساب موزیلا و پورت‌های محدود</string>
+    <string name="hub_engines_desc">sing-box، Xray، OpenVPN 3، WG/AWG، Arman، MTProto</string>
+    <string name="hub_vault_desc">اسرار سخت‌افزاری Keystore + Tink AES256_GCM</string>
+    <string name="hub_stats_desc">نمودارهای پهنای باند، تأخیر و موتورها (Vico)</string>
+    <string name="hub_history_desc">تاریخچه کامل نشست‌ها و حجم مصرفی</string>
+    <string name="hub_diag_desc">تست نشت IP/DNS، لاگ پالایش‌شده و کرش آفلاین</string>
+    <string name="hub_settings_desc">Split Tunnel، DNS، کیل‌سوئیچ، فارسی RTL، .vegabak</string>
+    <string name="hub_about_desc">گزارش خودکار AboutLibraries و حریم خصوصی</string>
 </resources>

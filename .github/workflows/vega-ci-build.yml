@@ -42,12 +42,18 @@ jobs:
 
       - name: Install Android SDK 36, NDK 28.2, CMake 3.31.6
         run: |
-          yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses > /dev/null || true
-          $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager \
+          set -euo pipefail
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
+          echo "Using Android SDK at: $SDK"
+          yes | "$SDK/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$SDK" --licenses > /dev/null || true
+          "$SDK/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$SDK" \
             "platforms;android-36" \
             "build-tools;36.0.0" \
             "ndk;${{ env.ANDROID_NDK_VERSION }}" \
             "cmake;${{ env.ANDROID_CMAKE_VERSION }}"
+          test -d "$SDK/ndk/${{ env.ANDROID_NDK_VERSION }}/toolchains/llvm/prebuilt/linux-x86_64/bin"
 
       - name: Cache compiled native binaries
         id: native-cache
@@ -63,11 +69,16 @@ jobs:
 
       - name: Build native engines & audit upstream licenses
         if: steps.native-cache.outputs.cache-hit != 'true'
-        env:
-          NDK_DIR: ${{ env.ANDROID_HOME }}/ndk/${{ env.ANDROID_NDK_VERSION }}
         run: |
           set -euo pipefail
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          NDK_DIR="$SDK/ndk/${{ env.ANDROID_NDK_VERSION }}"
           CLANG_BIN="$NDK_DIR/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          echo "SDK=$SDK"
+          echo "NDK_DIR=$NDK_DIR"
+          test -x "$CLANG_BIN/aarch64-linux-android26-clang"
+          test -x "$CLANG_BIN/armv7a-linux-androideabi26-clang"
+          test -x "$CLANG_BIN/x86_64-linux-android26-clang"
           SRC_DIR="$RUNNER_TEMP/vega_tp_src"
           mkdir -p "$SRC_DIR" reports
 
@@ -97,6 +108,7 @@ jobs:
 
           build_go_abi() {
             local abi="$1" goarch="$2" goarm="$3" cc="$4" out="$5" pkg="$6" ldflags="$7" mode="$8"
+            test -x "$cc" || { echo "ERROR: compiler not executable: $cc"; exit 1; }
             mkdir -p "$(dirname "$out")"
             if [ "$mode" = "c-shared" ]; then
               GOOS=android GOARCH="$goarch" GOARM="$goarm" CGO_ENABLED=1 CC="$cc" \
@@ -106,7 +118,7 @@ jobs:
             else
               GOOS=android GOARCH="$goarch" GOARM="$goarm" CGO_ENABLED=1 CC="$cc" \
                 CGO_LDFLAGS="-Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384" \
-                go build -trimpath -ldflags="$ldflags" -o "$out" "$pkg"
+                go build -buildmode=pie -trimpath -ldflags="$ldflags" -o "$out" "$pkg"
             fi
           }
 
@@ -168,7 +180,8 @@ jobs:
 
           # 5) OpenVPN 3 Core (libvega_openvpn3.so) via NDK CMake
           echo ">>> Building OpenVPN 3 Core (libvega_openvpn3.so)"
-          CMAKE_BIN="$ANDROID_HOME/cmake/${{ env.ANDROID_CMAKE_VERSION }}/bin/cmake"
+          CMAKE_BIN="$SDK/cmake/${{ env.ANDROID_CMAKE_VERSION }}/bin/cmake"
+          test -x "$CMAKE_BIN"
           OVPN_TP="$GITHUB_WORKSPACE/engine/openvpn/src/main/cpp/third_party"
           mkdir -p "$OVPN_TP"
           ln -sfn "$SRC_DIR/openvpn3" "$OVPN_TP/openvpn3"
@@ -189,15 +202,21 @@ jobs:
           done
 
       - name: Verify mandatory 16 KB ELF page alignment on all native .so binaries
-        env:
-          READELF: ${{ env.ANDROID_HOME }}/ndk/${{ env.ANDROID_NDK_VERSION }}/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf
         run: |
           set -euo pipefail
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          READELF="$SDK/ndk/${{ env.ANDROID_NDK_VERSION }}/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
+          test -x "$READELF"
           mkdir -p reports
           python3 scripts/verify_16kb_alignment.py \
             engine/tunbridge/libs/hev-socks5-tunnel-2.21.0.aar \
             engine/singbox/libs/libbox.aar \
             $(find engine/*/src/main/jniLibs -name '*.so' | sort) | tee reports/native_16kb_alignment.txt
+          echo "=== llvm-readelf -l summary ===" >> reports/native_16kb_alignment.txt
+          for so in $(find engine/*/src/main/jniLibs -name '*.so' | sort); do
+            echo "--- $so ---" >> reports/native_16kb_alignment.txt
+            "$READELF" -l "$so" | grep -E "LOAD|Align" | head -n 8 >> reports/native_16kb_alignment.txt
+          done
 
       - name: Upload native build outputs
         uses: actions/upload-artifact@v4
@@ -237,8 +256,12 @@ jobs:
 
       - name: Install SDK 36
         run: |
-          yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses > /dev/null || true
-          $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "platforms;android-36" "build-tools;36.0.0" "ndk;${{ env.ANDROID_NDK_VERSION }}" "cmake;${{ env.ANDROID_CMAKE_VERSION }}"
+          set -euo pipefail
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
+          yes | "$SDK/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$SDK" --licenses > /dev/null || true
+          "$SDK/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$SDK" "platforms;android-36" "build-tools;36.0.0" "ndk;${{ env.ANDROID_NDK_VERSION }}" "cmake;${{ env.ANDROID_CMAKE_VERSION }}"
 
       - name: Run Detekt static analysis
         run: ./gradlew detekt --continue
@@ -252,8 +275,39 @@ jobs:
       - name: Run Android Lint (Release)
         run: ./gradlew lintRelease --continue
 
-      - name: Export AboutLibraries license report
-        run: ./gradlew :app:exportLibraryDefinitions -PaboutLibraries.exportPath=reports/aboutlibraries.json || true
+      - name: Export AboutLibraries & Neutral LICENSE_AUDIT_REPORT.md
+        run: |
+          set -euo pipefail
+          mkdir -p reports
+          ./gradlew :app:exportLibraryDefinitions -PaboutLibraries.exportPath=reports/aboutlibraries.json || true
+          python3 - <<'PY'
+          import json, os
+          out = [
+              "# VEGA VPN — Neutral License Audit Report (CI Generated)",
+              "",
+              "No final project license is unilaterally forced by CI. Review classifications below before public distribution:",
+              "",
+          ]
+          if os.path.exists("reports/engine_licenses_audit.txt"):
+              out.append("## Upstream Native Engine Headers")
+              out.append("```text")
+              out.append(open("reports/engine_licenses_audit.txt", encoding="utf-8", errors="replace").read()[:6000])
+              out.append("```")
+          if os.path.exists("reports/aboutlibraries.json"):
+              data = json.load(open("reports/aboutlibraries.json", encoding="utf-8"))
+              libs = data.get("libraries", [])
+              buckets = {}
+              for lib in libs:
+                  lics = [l.get("spdxId") or l.get("name") or "Unknown" for l in lib.get("licenses", [])]
+                  key = ", ".join(lics) if lics else "Unknown"
+                  buckets.setdefault(key, []).append(lib.get("uniqueId", lib.get("name", "?")))
+              out.append(f"## Direct & Transitive JVM/Android Dependencies ({len(libs)} libraries)")
+              out.append("| License | Count |")
+              out.append("|---|---:|")
+              for k, v in sorted(buckets.items(), key=lambda kv: -len(kv[1])):
+                  out.append(f"| `{k}` | {len(v)} |")
+          open("reports/LICENSE_AUDIT_REPORT.md", "w", encoding="utf-8").write("\n".join(out) + "\n")
+          PY
 
       - name: Upload quality reports & snapshots
         uses: actions/upload-artifact@v4
@@ -288,8 +342,12 @@ jobs:
 
       - name: Install SDK 36
         run: |
-          yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses > /dev/null || true
-          $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "platforms;android-36" "build-tools;36.0.0" "ndk;${{ env.ANDROID_NDK_VERSION }}" "cmake;${{ env.ANDROID_CMAKE_VERSION }}"
+          set -euo pipefail
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
+          yes | "$SDK/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$SDK" --licenses > /dev/null || true
+          "$SDK/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$SDK" "platforms;android-36" "build-tools;36.0.0" "ndk;${{ env.ANDROID_NDK_VERSION }}" "cmake;${{ env.ANDROID_CMAKE_VERSION }}"
 
       - name: Enable KVM permissions
         run: |
@@ -342,8 +400,12 @@ jobs:
 
       - name: Install SDK 36
         run: |
-          yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses > /dev/null || true
-          $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "platforms;android-36" "build-tools;36.0.0" "ndk;${{ env.ANDROID_NDK_VERSION }}" "cmake;${{ env.ANDROID_CMAKE_VERSION }}"
+          set -euo pipefail
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
+          yes | "$SDK/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$SDK" --licenses > /dev/null || true
+          "$SDK/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$SDK" "platforms;android-36" "build-tools;36.0.0" "ndk;${{ env.ANDROID_NDK_VERSION }}" "cmake;${{ env.ANDROID_CMAKE_VERSION }}"
 
       - name: Build Debug APK, Release ABI-split APKs & Release AAB
         run: ./gradlew :app:assembleDebug :app:assembleRelease :app:bundleRelease --stacktrace
@@ -351,7 +413,8 @@ jobs:
       - name: Verify final APKs (zipalign -P 16 + ELF 16 KB + SHA256SUMS + sizes)
         run: |
           set -euo pipefail
-          ZIPALIGN="$ANDROID_HOME/build-tools/36.0.0/zipalign"
+          ZIPALIGN="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}/build-tools/36.0.0/zipalign"
+          READELF="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}/ndk/${{ env.ANDROID_NDK_VERSION }}/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
           mkdir -p reports dist/apks dist/aab
           cp app/build/outputs/apk/debug/*.apk dist/apks/
           cp app/build/outputs/apk/release/*.apk dist/apks/

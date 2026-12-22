@@ -10,8 +10,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
@@ -33,9 +31,15 @@ import com.vegavpn.core.designsystem.MonoMetricText
 import com.vegavpn.core.designsystem.R as DsR
 import com.vegavpn.core.designsystem.TitaniumCard
 import com.vegavpn.core.designsystem.VegaColors
+import com.vegavpn.core.designsystem.VegaEmptyState
+import com.vegavpn.core.designsystem.VegaIcons
+import com.vegavpn.core.designsystem.VegaPrimaryButton
+import com.vegavpn.core.designsystem.VegaTokens
+import com.vegavpn.core.designsystem.VerificationStateBadge
 import com.vegavpn.core.model.CustomSmartProfileFilter
 import com.vegavpn.core.model.RankedCandidate
 import com.vegavpn.core.model.ScoringWeights
+import com.vegavpn.core.model.ServerVerificationState
 import com.vegavpn.core.model.SmartConnectProfileType
 import com.vegavpn.core.model.UserSettings
 import com.vegavpn.core.smartconnect.SmartConnectEngine
@@ -65,6 +69,9 @@ class SmartConnectViewModel @Inject constructor(
     private val _progress = MutableStateFlow("")
     val progress: StateFlow<String> = _progress.asStateFlow()
 
+    private val _hasRun = MutableStateFlow(false)
+    val hasRun: StateFlow<Boolean> = _hasRun.asStateFlow()
+
     fun selectProfile(p: SmartConnectProfileType) {
         viewModelScope.launch { settingsRepo.update { it.copy(defaultSmartProfile = p) } }
     }
@@ -75,6 +82,7 @@ class SmartConnectViewModel @Inject constructor(
 
     fun runLiveBenchmark() {
         viewModelScope.launch {
+            _hasRun.value = true
             val s = settings.value
             val filter = if (s.defaultSmartProfile == SmartConnectProfileType.CUSTOM) {
                 CustomSmartProfileFilter(s.customAllowedEngines, weights = s.customWeights)
@@ -85,7 +93,7 @@ class SmartConnectViewModel @Inject constructor(
                 _progress.value = "$stage ($checked/$total)"
             }
             _results.value = ranked.toImmutableList()
-            _progress.value = if (ranked.isEmpty()) "No reachable candidates" else "Ranked ${ranked.size} servers"
+            _progress.value = ""
         }
     }
 }
@@ -95,26 +103,26 @@ fun SmartConnectScreen(viewModel: SmartConnectViewModel = hiltViewModel()) {
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val results by viewModel.results.collectAsStateWithLifecycle()
     val progress by viewModel.progress.collectAsStateWithLifecycle()
+    val hasRun by viewModel.hasRun.collectAsStateWithLifecycle()
     val ext = LocalVegaColors.current
 
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+            .padding(horizontal = VegaTokens.SpaceLg),
+        verticalArrangement = Arrangement.spacedBy(VegaTokens.SpaceMd),
     ) {
         item {
             Spacer(Modifier.height(10.dp))
             Text(stringResource(DsR.string.nav_smart), style = MaterialTheme.typography.headlineMedium)
             Text(
-                "7-stage protocol-aware ranking with 60s dwell & 20% hysteresis anti-flap.",
+                stringResource(DsR.string.smart_subtitle),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Spacer(Modifier.height(8.dp))
             TitaniumCard(modifier = Modifier.fillMaxWidth()) {
-                val rows = SmartConnectProfileType.entries.chunked(4)
-                rows.forEach { row ->
+                SmartConnectProfileType.entries.chunked(4).forEach { row ->
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         row.forEach { p ->
                             FilterChip(
@@ -126,7 +134,11 @@ fun SmartConnectScreen(viewModel: SmartConnectViewModel = hiltViewModel()) {
                     }
                 }
                 Spacer(Modifier.height(8.dp))
-                val weights = if (settings.defaultSmartProfile == SmartConnectProfileType.CUSTOM) settings.customWeights else settings.defaultSmartProfile.toWeights()
+                val weights = if (settings.defaultSmartProfile == SmartConnectProfileType.CUSTOM) {
+                    settings.customWeights
+                } else {
+                    settings.defaultSmartProfile.toWeights()
+                }
                 MonoMetricText(
                     "L=%.2f J=%.2f P=%.2f T=%.2f D=%.2f R=%.2f Sec=%.2f".format(
                         weights.wLatency, weights.wJitter, weights.wPacketLoss, weights.wThroughput, weights.wDns, weights.wReliability, weights.wSecurity,
@@ -136,35 +148,63 @@ fun SmartConnectScreen(viewModel: SmartConnectViewModel = hiltViewModel()) {
                 )
                 if (settings.defaultSmartProfile == SmartConnectProfileType.CUSTOM) {
                     Spacer(Modifier.height(8.dp))
-                    WeightSlider("Latency", weights.wLatency) { viewModel.updateWeights(weights.copy(wLatency = it)) }
-                    WeightSlider("Jitter", weights.wJitter) { viewModel.updateWeights(weights.copy(wJitter = it)) }
-                    WeightSlider("Packet Loss", weights.wPacketLoss) { viewModel.updateWeights(weights.copy(wPacketLoss = it)) }
-                    WeightSlider("Throughput", weights.wThroughput) { viewModel.updateWeights(weights.copy(wThroughput = it)) }
-                    WeightSlider("Security", weights.wSecurity) { viewModel.updateWeights(weights.copy(wSecurity = it)) }
+                    WeightSlider(stringResource(DsR.string.smart_weight_latency), weights.wLatency) { viewModel.updateWeights(weights.copy(wLatency = it)) }
+                    WeightSlider(stringResource(DsR.string.smart_weight_jitter), weights.wJitter) { viewModel.updateWeights(weights.copy(wJitter = it)) }
+                    WeightSlider(stringResource(DsR.string.smart_weight_loss), weights.wPacketLoss) { viewModel.updateWeights(weights.copy(wPacketLoss = it)) }
+                    WeightSlider(stringResource(DsR.string.smart_weight_throughput), weights.wThroughput) { viewModel.updateWeights(weights.copy(wThroughput = it)) }
+                    WeightSlider(stringResource(DsR.string.smart_weight_security), weights.wSecurity) { viewModel.updateWeights(weights.copy(wSecurity = it)) }
                 }
                 Spacer(Modifier.height(10.dp))
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Button(
+                    VegaPrimaryButton(
+                        text = stringResource(DsR.string.smart_run_benchmark),
                         onClick = viewModel::runLiveBenchmark,
-                        colors = ButtonDefaults.buttonColors(containerColor = VegaColors.EmeraldPulse),
-                    ) {
-                        Text("Run Live Benchmark")
-                    }
+                        icon = VegaIcons.Sparkles,
+                    )
                     if (progress.isNotEmpty()) {
                         Text(progress, style = MaterialTheme.typography.labelSmall, color = ext.textMuted)
+                    } else if (hasRun) {
+                        Text(
+                            if (results.isEmpty()) stringResource(DsR.string.smart_no_candidates)
+                            else stringResource(DsR.string.smart_ranked_count, results.size),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = ext.textMuted,
+                        )
                     }
                 }
             }
         }
+        if (results.isEmpty()) {
+            item {
+                VegaEmptyState(
+                    icon = VegaIcons.Gauge,
+                    title = stringResource(if (hasRun) DsR.string.smart_no_candidates else DsR.string.smart_empty_title),
+                    description = stringResource(DsR.string.smart_empty_desc),
+                )
+            }
+        }
         items(results, key = { it.profile.id }) { cand ->
+            val vLabel = stringResource(
+                when (cand.probe.verificationState) {
+                    ServerVerificationState.TUNNEL_TRAFFIC_VERIFIED -> DsR.string.verify_tunnel_verified
+                    ServerVerificationState.PROTOCOL_VALIDATED -> DsR.string.verify_protocol_validated
+                    ServerVerificationState.NETWORK_REACHABLE -> DsR.string.verify_network_reachable
+                    ServerVerificationState.UNVERIFIED -> DsR.string.verify_unverified
+                },
+            )
             TitaniumCard(modifier = Modifier.fillMaxWidth()) {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(cand.profile.name, style = MaterialTheme.typography.titleMedium)
                         Text(cand.reason, style = MaterialTheme.typography.labelSmall, color = ext.textMuted)
+                        Spacer(Modifier.height(4.dp))
+                        VerificationStateBadge(cand.probe.verificationState, vLabel)
                     }
-                    EngineBadge(cand.profile.engineId)
-                    MonoMetricText("  %.3f".format(cand.score), color = VegaColors.EmeraldGlow, fontSizeSp = 12f)
+                    Column(horizontalAlignment = Alignment.End) {
+                        EngineBadge(cand.profile.engineId)
+                        Spacer(Modifier.height(4.dp))
+                        MonoMetricText("%.3f".format(cand.score), color = VegaColors.EmeraldGlow, fontSizeSp = 12f)
+                    }
                 }
             }
         }

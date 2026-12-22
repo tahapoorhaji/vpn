@@ -1,15 +1,17 @@
 package com.vegavpn.feature.engines
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -28,6 +30,9 @@ import com.vegavpn.core.designsystem.MonoMetricText
 import com.vegavpn.core.designsystem.R as DsR
 import com.vegavpn.core.designsystem.TitaniumCard
 import com.vegavpn.core.designsystem.VegaColors
+import com.vegavpn.core.designsystem.VegaIcons
+import com.vegavpn.core.designsystem.VegaStateBanner
+import com.vegavpn.core.designsystem.VegaTokens
 import com.vegavpn.core.model.EngineId
 import com.vegavpn.engine.api.VpnEngine
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -41,7 +46,7 @@ data class EngineCardInfo(
     val displayName: String,
     val version: String,
     val license: String,
-    val modeLabel: String,
+    val isDeviceWideVpn: Boolean,
     val usesTunBridge: Boolean,
     val protocols: String,
     val repoUrl: String,
@@ -58,7 +63,7 @@ class EnginesViewModel @Inject constructor(
             displayName = eng.displayName,
             version = eng.engineVersion,
             license = eid.licenseSpdx,
-            modeLabel = if (eid.isDeviceWideVpn) "Device-Wide VPN" else "App-Specific Proxy (Telegram)",
+            isDeviceWideVpn = eid.isDeviceWideVpn,
             usesTunBridge = eng.capabilities.usesTunBridge,
             protocols = eng.capabilities.supportedProtocols.joinToString(" · "),
             repoUrl = eid.upstreamRepo,
@@ -74,18 +79,23 @@ fun EnginesScreen(viewModel: EnginesViewModel = hiltViewModel()) {
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = 16.dp),
+            .padding(horizontal = VegaTokens.SpaceLg),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         item {
             Spacer(Modifier.height(10.dp))
-            Text("Engine Library", style = MaterialTheme.typography.headlineMedium)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(VegaIcons.Cpu, null, tint = VegaColors.EmeraldPulse, modifier = Modifier.size(26.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(stringResource(DsR.string.engines_title), style = MaterialTheme.typography.headlineMedium)
+            }
+            Spacer(Modifier.height(4.dp))
             Text(
-                "All engines share the single VegaVpnService TUN owner. Umbrella license: GPL-3.0-or-later.",
+                stringResource(DsR.string.engines_subtitle),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(VegaTokens.SpaceSm))
         }
         items(cards, key = { it.id }) { card ->
             TitaniumCard(modifier = Modifier.fillMaxWidth()) {
@@ -100,22 +110,24 @@ fun EnginesScreen(viewModel: EnginesViewModel = hiltViewModel()) {
                 Spacer(Modifier.height(4.dp))
                 MonoMetricText("v${card.version} · ${card.license}", color = ext.textMuted, fontSizeSp = 11f)
                 Spacer(Modifier.height(4.dp))
+                val modeText = stringResource(if (card.isDeviceWideVpn) DsR.string.engines_mode_vpn else DsR.string.engines_mode_app)
+                val bridgeText = if (card.usesTunBridge) " · ${stringResource(DsR.string.engines_via_bridge)}" else ""
                 Text(
-                    "${card.modeLabel}${if (card.usesTunBridge) " · via hev-socks5-tunnel" else ""}",
+                    "$modeText$bridgeText",
                     style = MaterialTheme.typography.labelMedium,
                     color = VegaColors.EmeraldGlow,
                 )
                 Spacer(Modifier.height(4.dp))
-                Text(card.protocols, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 LtrIsolated {
+                    Text(card.protocols, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text(card.repoUrl, style = MaterialTheme.typography.labelSmall, color = ext.textMuted)
                 }
                 if (card.id == EngineId.ARMAN_VPN) {
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        stringResource(DsR.string.arman_disclaimer),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = VegaColors.AmberCaution,
+                    Spacer(Modifier.height(8.dp))
+                    VegaStateBanner(
+                        message = stringResource(DsR.string.arman_disclaimer),
+                        isError = false,
+                        isWarning = true,
                     )
                 }
             }

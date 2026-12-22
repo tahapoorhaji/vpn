@@ -9,13 +9,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -31,17 +28,27 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
+import com.composables.core.rememberDialogState
 import com.vegavpn.core.database.VegaRepositories
 import com.vegavpn.core.designsystem.LocalVegaColors
 import com.vegavpn.core.designsystem.LtrIsolated
 import com.vegavpn.core.designsystem.MonoMetricText
+import com.vegavpn.core.designsystem.R as DsR
 import com.vegavpn.core.designsystem.TitaniumCard
 import com.vegavpn.core.designsystem.VegaColors
+import com.vegavpn.core.designsystem.VegaDialog
+import com.vegavpn.core.designsystem.VegaEmptyState
+import com.vegavpn.core.designsystem.VegaIcons
+import com.vegavpn.core.designsystem.VegaPrimaryButton
+import com.vegavpn.core.designsystem.VegaSecondaryButton
+import com.vegavpn.core.designsystem.VegaStateBanner
+import com.vegavpn.core.designsystem.VegaTokens
 import com.vegavpn.core.model.SubscriptionModel
 import com.vegavpn.core.parser.ImportAndSubscriptionManager
 import com.vegavpn.core.parser.SubscriptionScheduler
@@ -54,6 +61,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import java.util.Locale
 import javax.inject.Inject
 
 @HiltViewModel
@@ -91,44 +99,123 @@ fun SubscriptionsScreen(viewModel: SubscriptionsViewModel = hiltViewModel()) {
     var name by remember { mutableStateOf("") }
     var url by remember { mutableStateOf("") }
     var wifiOnly by remember { mutableStateOf(true) }
+    var pendingDelete by remember { mutableStateOf<SubscriptionModel?>(null) }
+    val deleteDialogState = rememberDialogState(initiallyVisible = false)
     val ext = LocalVegaColors.current
+
+    pendingDelete?.let { target ->
+        VegaDialog(
+            state = deleteDialogState,
+            title = stringResource(DsR.string.sub_delete_title),
+            onDismiss = {
+                deleteDialogState.visible = false
+                pendingDelete = null
+            },
+        ) {
+            Text(
+                stringResource(DsR.string.sub_delete_desc, target.name),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(VegaTokens.SpaceSm))
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                VegaSecondaryButton(
+                    text = stringResource(DsR.string.action_cancel),
+                    onClick = {
+                        deleteDialogState.visible = false
+                        pendingDelete = null
+                    },
+                    modifier = Modifier.weight(1f),
+                )
+                VegaPrimaryButton(
+                    text = stringResource(DsR.string.action_delete),
+                    icon = VegaIcons.Trash,
+                    onClick = {
+                        viewModel.delete(context, target.id)
+                        deleteDialogState.visible = false
+                        pendingDelete = null
+                    },
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+    }
 
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = 16.dp),
+            .padding(horizontal = VegaTokens.SpaceLg),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         item {
             Spacer(Modifier.height(10.dp))
-            Text("Subscriptions", style = MaterialTheme.typography.headlineMedium)
-            Spacer(Modifier.height(8.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(VegaIcons.CloudSync, null, tint = VegaColors.EmeraldPulse, modifier = Modifier.size(26.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(stringResource(DsR.string.sub_title), style = MaterialTheme.typography.headlineMedium)
+            }
+            Spacer(Modifier.height(VegaTokens.SpaceSm))
             TitaniumCard(modifier = Modifier.fillMaxWidth()) {
-                OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text(stringResource(DsR.string.sub_name_hint)) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
                 Spacer(Modifier.height(6.dp))
-                OutlinedTextField(value = url, onValueChange = { url = it }, label = { Text("Subscription URL (encrypted at rest)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                LtrIsolated {
+                    OutlinedTextField(
+                        value = url,
+                        onValueChange = { url = it },
+                        label = { Text(stringResource(DsR.string.sub_url_hint)) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
                 Spacer(Modifier.height(6.dp))
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Text("Wi-Fi only auto-refresh (6h)")
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        stringResource(DsR.string.sub_wifi_only),
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.weight(1f),
+                    )
                     Switch(checked = wifiOnly, onCheckedChange = { wifiOnly = it })
                 }
-                Spacer(Modifier.height(8.dp))
-                Button(
+                Spacer(Modifier.height(10.dp))
+                VegaPrimaryButton(
+                    text = stringResource(DsR.string.sub_add_sync),
+                    icon = VegaIcons.Plus,
+                    enabled = url.trim().startsWith("http", ignoreCase = true),
                     onClick = {
-                        if (url.startsWith("http")) {
-                            viewModel.add(context, name, url, wifiOnly)
-                            name = ""; url = ""
-                        }
+                        viewModel.add(context, name, url.trim(), wifiOnly)
+                        name = ""
+                        url = ""
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = VegaColors.EmeraldPulse),
-                ) {
-                    Text("Add & Sync")
-                }
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
+        if (subs.isEmpty()) {
+            item {
+                VegaEmptyState(
+                    icon = VegaIcons.CloudSync,
+                    title = stringResource(DsR.string.sub_empty_title),
+                    description = stringResource(DsR.string.sub_empty_desc),
+                )
             }
         }
         items(subs, key = { it.id }) { sub ->
             TitaniumCard(modifier = Modifier.fillMaxWidth()) {
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(sub.name, style = MaterialTheme.typography.titleMedium)
                         LtrIsolated {
@@ -136,28 +223,48 @@ fun SubscriptionsScreen(viewModel: SubscriptionsViewModel = hiltViewModel()) {
                         }
                     }
                     IconButton(onClick = { viewModel.refresh(sub.id) }) {
-                        Icon(Icons.Rounded.Refresh, contentDescription = "Refresh", tint = VegaColors.EmeraldGlow)
+                        Icon(VegaIcons.Refresh, contentDescription = stringResource(DsR.string.action_refresh), tint = VegaColors.EmeraldGlow)
                     }
-                    IconButton(onClick = { viewModel.delete(context, sub.id) }) {
-                        Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete")
+                    IconButton(
+                        onClick = {
+                            pendingDelete = sub
+                            deleteDialogState.visible = true
+                        },
+                    ) {
+                        Icon(VegaIcons.Trash, contentDescription = stringResource(DsR.string.action_delete), tint = ext.textMuted)
                     }
                 }
                 MonoMetricText(
-                    "${sub.serverCount} nodes · HTTP ${sub.lastHttpStatus ?: "—"} · ${sub.lastLatencyMs ?: "—"}ms",
+                    stringResource(
+                        DsR.string.sub_status_line,
+                        sub.serverCount,
+                        sub.lastHttpStatus?.toString() ?: "—",
+                        sub.lastLatencyMs?.toString() ?: "—",
+                    ),
                     color = if (sub.lastError != null) VegaColors.CrimsonAlert else VegaColors.EmeraldGlow,
                     fontSizeSp = 11f,
                 )
                 sub.lastError?.let {
-                    Text(it, style = MaterialTheme.typography.labelSmall, color = VegaColors.CrimsonAlert)
+                    Spacer(Modifier.height(6.dp))
+                    VegaStateBanner(message = it, isError = true)
                 }
                 val total = sub.totalQuotaBytes
                 if (total != null && total > 0L) {
                     val used = (sub.uploadBytes ?: 0L) + (sub.downloadBytes ?: 0L)
                     val frac = (used.toFloat() / total.toFloat()).coerceIn(0f, 1f)
                     Spacer(Modifier.height(6.dp))
-                    LinearProgressIndicator(progress = { frac }, modifier = Modifier.fillMaxWidth(), color = VegaColors.EmeraldPulse)
+                    LinearProgressIndicator(
+                        progress = { frac },
+                        modifier = Modifier.fillMaxWidth(),
+                        color = VegaColors.EmeraldPulse,
+                    )
+                    Spacer(Modifier.height(4.dp))
                     MonoMetricText(
-                        "Quota: %.2f / %.2f GB".format(used / 1_073_741_824.0, total / 1_073_741_824.0),
+                        stringResource(
+                            DsR.string.sub_quota_line,
+                            String.format(Locale.US, "%.2f", used / 1_073_741_824.0),
+                            String.format(Locale.US, "%.2f", total / 1_073_741_824.0),
+                        ),
                         color = ext.textMuted,
                         fontSizeSp = 11f,
                     )

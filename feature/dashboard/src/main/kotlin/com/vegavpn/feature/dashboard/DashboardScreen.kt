@@ -8,7 +8,6 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -25,17 +24,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.ArrowDownward
-import androidx.compose.material.icons.rounded.ArrowUpward
-import androidx.compose.material.icons.rounded.DataUsage
-import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.LockOpen
-import androidx.compose.material.icons.rounded.Speed
-import androidx.compose.material.icons.rounded.Timer
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
@@ -43,11 +31,16 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
@@ -70,8 +63,15 @@ import com.vegavpn.core.designsystem.R as DsR
 import com.vegavpn.core.designsystem.SmartConnectOrb
 import com.vegavpn.core.designsystem.TitaniumCard
 import com.vegavpn.core.designsystem.VegaColors
+import com.vegavpn.core.designsystem.VegaEmptyState
+import com.vegavpn.core.designsystem.VegaIcons
+import com.vegavpn.core.designsystem.VegaRingBufferSparkline
+import com.vegavpn.core.designsystem.VegaStateBanner
+import com.vegavpn.core.designsystem.VegaTokens
+import com.vegavpn.core.designsystem.VerificationStateBadge
 import com.vegavpn.core.model.ConnectionState
 import com.vegavpn.core.model.EngineId
+import com.vegavpn.core.model.ServerVerificationState
 import com.vegavpn.core.model.SmartConnectProfileType
 import com.vegavpn.core.model.TrafficSnapshot
 import com.vegavpn.core.network.NetworkSnapshot
@@ -102,6 +102,7 @@ data class RecentServerCardModel(
     val host: String,
     val engineId: EngineId,
     val latencyMs: Int?,
+    val verificationState: ServerVerificationState,
 )
 
 @Immutable
@@ -110,7 +111,7 @@ data class DashboardUiState(
     val selectedProfile: SmartConnectProfileType = SmartConnectProfileType.AUTO,
     val totalServerCount: Int = 0,
     val killSwitchEnabled: Boolean = true,
-    val networkLabel: String = "Checking…",
+    val networkLabel: String = "",
     val networkAvailable: Boolean = true,
     val recentVerified: ImmutableList<RecentServerCardModel> = persistentListOf(),
 )
@@ -136,7 +137,7 @@ class DashboardViewModel @Inject constructor(
             selectedProfile = settings.defaultSmartProfile,
             totalServerCount = count,
             killSwitchEnabled = settings.killSwitchEnabled,
-            networkLabel = if (net.isAvailable) net.transportLabel else "Offline",
+            networkLabel = if (net.isAvailable) net.transportLabel else "",
             networkAvailable = net.isAvailable,
             recentVerified = recents.map {
                 RecentServerCardModel(
@@ -145,6 +146,7 @@ class DashboardViewModel @Inject constructor(
                     host = it.host,
                     engineId = it.engineId,
                     latencyMs = it.lastLatencyMs,
+                    verificationState = it.verificationState,
                 )
             }.toImmutableList(),
         )
@@ -224,15 +226,17 @@ fun DashboardScreen(
         is ConnectionState.Connecting, is ConnectionState.Probing, is ConnectionState.VerifyingTraffic -> stringResource(DsR.string.orb_tap_cancel)
         else -> stringResource(DsR.string.orb_tap_connect)
     }
+    val networkText = state.networkLabel.ifBlank {
+        stringResource(if (state.networkAvailable) DsR.string.network_checking else DsR.string.network_offline)
+    }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(horizontal = VegaTokens.SpaceLg, vertical = VegaTokens.SpaceMd),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        // Security Status Header
         TitaniumCard(
             modifier = Modifier.fillMaxWidth(),
             accentBorder = if (orbState == OrbVisualState.CONNECTED) VegaColors.EmeraldPulse.copy(alpha = 0.45f) else null,
@@ -245,7 +249,7 @@ fun DashboardScreen(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     val protected = state.connectionState is ConnectionState.Connected
                     Icon(
-                        imageVector = if (protected) Icons.Rounded.Lock else Icons.Rounded.LockOpen,
+                        imageVector = if (protected) VegaIcons.Lock else VegaIcons.Unlock,
                         contentDescription = null,
                         tint = if (protected) VegaColors.EmeraldPulse else ext.textMuted,
                         modifier = Modifier.size(18.dp),
@@ -261,7 +265,7 @@ fun DashboardScreen(
                     modifier = Modifier
                         .clip(RoundedCornerShape(10.dp))
                         .background(ext.elevatedSurface)
-                        .border(1.dp, ext.hairline, RoundedCornerShape(10.dp))
+                        .border(VegaTokens.HairlineWidth, ext.hairline, RoundedCornerShape(10.dp))
                         .padding(horizontal = 10.dp, vertical = 4.dp),
                 ) {
                     Box(
@@ -271,16 +275,13 @@ fun DashboardScreen(
                             .background(if (state.networkAvailable) VegaColors.EmeraldPulse else VegaColors.AmberCaution),
                     )
                     Spacer(Modifier.width(6.dp))
-                    LtrIsolated {
-                        Text(state.networkLabel, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
+                    Text(networkText, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }
 
-        Spacer(Modifier.height(22.dp))
+        Spacer(Modifier.height(20.dp))
 
-        // Hero Smart Connect Orb
         Box(
             modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
             contentAlignment = Alignment.Center,
@@ -296,7 +297,6 @@ fun DashboardScreen(
 
         Spacer(Modifier.height(14.dp))
 
-        // Animated active server / error stage card
         AnimatedContent(
             targetState = state.connectionState,
             transitionSpec = { (fadeIn() + slideInVertically { it / 4 }) togetherWith (fadeOut() + slideOutVertically { -it / 4 }) },
@@ -327,25 +327,23 @@ fun DashboardScreen(
                     conn.session.verifiedLatencyMs?.let { rtt ->
                         Spacer(Modifier.height(8.dp))
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Rounded.Speed, null, tint = VegaColors.EmeraldGlow, modifier = Modifier.size(14.dp))
+                            Icon(VegaIcons.Gauge, null, tint = VegaColors.EmeraldGlow, modifier = Modifier.size(14.dp))
                             Spacer(Modifier.width(4.dp))
-                            MonoMetricText("Verified TUN RTT: ${rtt} ms", color = VegaColors.EmeraldGlow, fontSizeSp = 12f)
+                            Text(
+                                stringResource(DsR.string.verified_tun_rtt, rtt),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = VegaColors.EmeraldGlow,
+                            )
                         }
                     }
                 }
-                is ConnectionState.Error -> TitaniumCard(
-                    modifier = Modifier.fillMaxWidth(),
-                    accentBorder = VegaColors.CrimsonAlert.copy(alpha = 0.55f),
-                ) {
-                    Text(conn.error.message, style = MaterialTheme.typography.bodyMedium, color = VegaColors.CrimsonAlert)
-                }
+                is ConnectionState.Error -> VegaStateBanner(message = conn.error.message, isError = true)
                 else -> Spacer(Modifier.height(8.dp))
             }
         }
 
         Spacer(Modifier.height(14.dp))
 
-        // Quick Profile Chips
         val profiles = remember {
             listOf(
                 SmartConnectProfileType.AUTO,
@@ -378,44 +376,44 @@ fun DashboardScreen(
         Spacer(Modifier.height(14.dp))
 
         // Strictly isolated leaf composable reading trafficFlow (1,000ms sample)
+        // + zero-allocation Ring-Buffer Canvas Sparkline
         LiveTelemetryBar(telemetryFlow = viewModel.telemetryFlow)
 
         Spacer(Modifier.height(18.dp))
 
-        // Recent Verified Servers or Empty State CTA
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            Text(stringResource(DsR.string.recent_verified), style = MaterialTheme.typography.titleMedium)
             Text(
-                text = stringResource(DsR.string.recent_verified),
-                style = MaterialTheme.typography.titleMedium,
+                stringResource(DsR.string.nodes_count, state.totalServerCount),
+                style = MaterialTheme.typography.labelSmall,
+                color = ext.textMuted,
             )
-            MonoMetricText("${state.totalServerCount} nodes", color = ext.textMuted, fontSizeSp = 12f)
         }
         Spacer(Modifier.height(8.dp))
 
         if (state.totalServerCount == 0) {
-            TitaniumCard(modifier = Modifier.fillMaxWidth()) {
-                Text(
-                    text = stringResource(DsR.string.no_servers_yet),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Spacer(Modifier.height(12.dp))
-                Button(
-                    onClick = onNavigateImport,
-                    colors = ButtonDefaults.buttonColors(containerColor = VegaColors.EmeraldPulse),
-                ) {
-                    Icon(Icons.Rounded.Add, null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text(stringResource(DsR.string.quick_import))
-                }
-            }
+            VegaEmptyState(
+                icon = VegaIcons.Server,
+                title = stringResource(DsR.string.no_servers_title),
+                description = stringResource(DsR.string.no_servers_yet),
+                actionLabel = stringResource(DsR.string.quick_import),
+                onAction = onNavigateImport,
+            )
         } else {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 state.recentVerified.forEach { card ->
+                    val vLabel = stringResource(
+                        when (card.verificationState) {
+                            ServerVerificationState.TUNNEL_TRAFFIC_VERIFIED -> DsR.string.verify_tunnel_verified
+                            ServerVerificationState.PROTOCOL_VALIDATED -> DsR.string.verify_protocol_validated
+                            ServerVerificationState.NETWORK_REACHABLE -> DsR.string.verify_network_reachable
+                            ServerVerificationState.UNVERIFIED -> DsR.string.verify_unverified
+                        },
+                    )
                     TitaniumCard(
                         modifier = Modifier.fillMaxWidth(),
                         onClick = { viewModel.connectRecent(card.id, onRequestVpnPermission) },
@@ -430,11 +428,19 @@ fun DashboardScreen(
                                 LtrIsolated {
                                     Text(card.host, style = MaterialTheme.typography.labelSmall, color = ext.textMuted, maxLines = 1)
                                 }
+                                Spacer(Modifier.height(4.dp))
+                                VerificationStateBadge(card.verificationState, vLabel)
                             }
                             Spacer(Modifier.width(8.dp))
-                            EngineBadge(card.engineId)
-                            Spacer(Modifier.width(8.dp))
-                            MonoMetricText(card.latencyMs?.let { "${it}ms" } ?: "—", color = VegaColors.EmeraldGlow, fontSizeSp = 12f)
+                            Column(horizontalAlignment = Alignment.End) {
+                                EngineBadge(card.engineId)
+                                Spacer(Modifier.height(4.dp))
+                                MonoMetricText(
+                                    card.latencyMs?.let { "${it}ms" } ?: stringResource(DsR.string.metric_na),
+                                    color = VegaColors.EmeraldGlow,
+                                    fontSizeSp = 12f,
+                                )
+                            }
                         }
                     }
                 }
@@ -446,6 +452,7 @@ fun DashboardScreen(
 
 /**
  * Tiny isolated leaf composable! ONLY this composable recomposes when live speed ticks.
+ * Includes a zero-allocation Ring-Buffer GPU Canvas Sparkline.
  * Root DashboardScreen recomposition count during active traffic = 0.
  */
 @Composable
@@ -455,49 +462,71 @@ fun LiveTelemetryBar(
 ) {
     val snap by telemetryFlow.collectAsStateWithLifecycle()
     val ext = LocalVegaColors.current
+    val ring = remember { FloatArray(32) }
+    var writeIdx by remember { mutableIntStateOf(0) }
+    var count by remember { mutableIntStateOf(0) }
+
+    LaunchedEffect(snap.timestampEpochMs) {
+        if (snap.timestampEpochMs > 0L) {
+            ring[writeIdx % ring.size] = (snap.rxBytesPerSec / 1024f).coerceAtLeast(0f)
+            writeIdx = (writeIdx + 1) % ring.size
+            if (count < ring.size) count++
+        }
+    }
+
     TitaniumCard(modifier = modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             TelemetryTile(
-                icon = Icons.Rounded.ArrowDownward,
+                icon = VegaIcons.ArrowDown,
                 label = stringResource(DsR.string.telemetry_download),
                 value = formatRate(snap.rxBytesPerSec),
                 tint = VegaColors.EmeraldGlow,
                 modifier = Modifier.weight(1f),
             )
             TelemetryTile(
-                icon = Icons.Rounded.ArrowUpward,
+                icon = VegaIcons.ArrowUp,
                 label = stringResource(DsR.string.telemetry_upload),
                 value = formatRate(snap.txBytesPerSec),
                 tint = VegaColors.CyanAccent,
                 modifier = Modifier.weight(1f),
             )
             TelemetryTile(
-                icon = Icons.Rounded.Timer,
+                icon = VegaIcons.Clock,
                 label = stringResource(DsR.string.telemetry_duration),
                 value = formatDuration(snap.sessionDurationSec),
                 tint = ext.textMuted,
                 modifier = Modifier.weight(1f),
             )
             TelemetryTile(
-                icon = Icons.Rounded.DataUsage,
+                icon = VegaIcons.Activity,
                 label = stringResource(DsR.string.telemetry_total),
                 value = formatBytes(snap.totalRxBytes + snap.totalTxBytes),
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.weight(1f),
             )
         }
+        Spacer(Modifier.height(10.dp))
+        VegaRingBufferSparkline(
+            buffer = ring,
+            writeIndex = writeIdx,
+            sampleCount = count,
+            strokeColor = VegaColors.EmeraldPulse,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(34.dp),
+        )
     }
 }
 
 @Composable
 private fun TelemetryTile(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    icon: ImageVector,
     label: String,
     value: String,
-    tint: androidx.compose.ui.graphics.Color,
+    tint: Color,
     modifier: Modifier = Modifier,
 ) {
     Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally) {

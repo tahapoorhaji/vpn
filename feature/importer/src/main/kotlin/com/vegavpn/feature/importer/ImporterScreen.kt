@@ -1,6 +1,7 @@
 package com.vegavpn.feature.importer
 
 import android.Manifest
+import android.content.ClipDescription
 import android.content.pm.PackageManager
 import android.graphics.BitmapFactory
 import android.net.Uri
@@ -13,6 +14,8 @@ import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.draganddrop.dragAndDropTarget
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -21,20 +24,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ContentPaste
-import androidx.compose.material.icons.rounded.FolderOpen
-import androidx.compose.material.icons.rounded.QrCodeScanner
-import androidx.compose.material.icons.rounded.UploadFile
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -45,6 +38,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draganddrop.DragAndDropEvent
+import androidx.compose.ui.draganddrop.DragAndDropTarget
+import androidx.compose.ui.draganddrop.mimeTypes
+import androidx.compose.ui.draganddrop.toAndroidDragEvent
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -63,10 +60,14 @@ import com.google.zxing.RGBLuminanceSource
 import com.google.zxing.common.HybridBinarizer
 import com.vegavpn.core.designsystem.EngineBadge
 import com.vegavpn.core.designsystem.LocalVegaColors
-import com.vegavpn.core.designsystem.MonoMetricText
 import com.vegavpn.core.designsystem.R as DsR
 import com.vegavpn.core.designsystem.TitaniumCard
 import com.vegavpn.core.designsystem.VegaColors
+import com.vegavpn.core.designsystem.VegaIcons
+import com.vegavpn.core.designsystem.VegaPrimaryButton
+import com.vegavpn.core.designsystem.VegaSecondaryButton
+import com.vegavpn.core.designsystem.VegaStateBanner
+import com.vegavpn.core.designsystem.VegaTokens
 import com.vegavpn.core.model.ImportItemResult
 import com.vegavpn.core.model.ImportReport
 import com.vegavpn.core.parser.ImportAndSubscriptionManager
@@ -117,12 +118,8 @@ class ImporterViewModel @Inject constructor(
             val result = withContext(Dispatchers.IO) {
                 val lower = name.lowercase()
                 context.contentResolver.openInputStream(uri)?.use { stream ->
-                    if (lower.endsWith(".zip")) {
-                        manager.importZip(stream, name)
-                    } else {
-                        val content = stream.bufferedReader().readText()
-                        manager.importText(content, name)
-                    }
+                    if (lower.endsWith(".zip")) manager.importZip(stream, name)
+                    else manager.importText(stream.bufferedReader().readText(), name)
                 }
             }
             _report.value = result
@@ -198,6 +195,7 @@ class ImporterViewModel @Inject constructor(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun ImporterScreen(viewModel: ImporterViewModel = hiltViewModel()) {
     val context = LocalContext.current
@@ -223,23 +221,45 @@ fun ImporterScreen(viewModel: ImporterViewModel = hiltViewModel()) {
         if (granted) showCameraQr = true
     }
 
+    val dropTarget = remember {
+        object : DragAndDropTarget {
+            override fun onDrop(event: DragAndDropEvent): Boolean {
+                val clip = event.toAndroidDragEvent().clipData ?: return false
+                val text = (0 until clip.itemCount).mapNotNull { clip.getItemAt(it).coerceToText(context)?.toString() }.joinToString("\n")
+                if (text.isNotBlank()) {
+                    rawInput = text
+                    viewModel.importText(text, "drag-and-drop")
+                    return true
+                }
+                return false
+            }
+        }
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .dragAndDropTarget(
+                shouldStartDragAndDrop = { event ->
+                    event.mimeTypes().any { it.startsWith("text/") || it == ClipDescription.MIMETYPE_TEXT_PLAIN }
+                },
+                target = dropTarget,
+            )
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+            .padding(horizontal = VegaTokens.SpaceLg, vertical = VegaTokens.SpaceMd),
+        verticalArrangement = Arrangement.spacedBy(VegaTokens.SpaceMd),
     ) {
-        Text("Universal Import Hub", style = MaterialTheme.typography.headlineMedium)
+        Text(stringResource(DsR.string.import_title), style = MaterialTheme.typography.headlineMedium)
         Text(
-            "Auto-detects VLESS, VMess, Trojan, SS/SS-2022, Hysteria2, TUIC, AnyTLS, SOCKS5, HTTP, OpenVPN (.ovpn), WireGuard, AmneziaWG, Clash YAML, Base64 bundles, safe ZIP archives, and Telegram MTProto.",
+            stringResource(DsR.string.import_subtitle),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
 
-        // Quick action row
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(
+            VegaSecondaryButton(
+                text = stringResource(DsR.string.import_paste),
+                icon = VegaIcons.Clipboard,
                 onClick = {
                     val clip = clipboard.getText()?.text.orEmpty()
                     if (clip.isNotBlank()) {
@@ -248,22 +268,16 @@ fun ImporterScreen(viewModel: ImporterViewModel = hiltViewModel()) {
                     }
                 },
                 modifier = Modifier.weight(1f),
-            ) {
-                Icon(Icons.Rounded.ContentPaste, null)
-                Spacer(Modifier.width(4.dp))
-                Text("Paste")
-            }
-            OutlinedButton(
-                onClick = {
-                    filePicker.launch(arrayOf("*/*"))
-                },
+            )
+            VegaSecondaryButton(
+                text = stringResource(DsR.string.import_file_zip),
+                icon = VegaIcons.Archive,
+                onClick = { filePicker.launch(arrayOf("*/*")) },
                 modifier = Modifier.weight(1f),
-            ) {
-                Icon(Icons.Rounded.FolderOpen, null)
-                Spacer(Modifier.width(4.dp))
-                Text("File/ZIP")
-            }
-            OutlinedButton(
+            )
+            VegaSecondaryButton(
+                text = stringResource(DsR.string.import_qr),
+                icon = VegaIcons.QrCode,
                 onClick = {
                     if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
                         showCameraQr = !showCameraQr
@@ -272,20 +286,14 @@ fun ImporterScreen(viewModel: ImporterViewModel = hiltViewModel()) {
                     }
                 },
                 modifier = Modifier.weight(1f),
-            ) {
-                Icon(Icons.Rounded.QrCodeScanner, null)
-                Spacer(Modifier.width(4.dp))
-                Text("QR")
-            }
+            )
         }
-        OutlinedButton(
+        VegaSecondaryButton(
+            text = stringResource(DsR.string.import_folder),
+            icon = VegaIcons.Folder,
             onClick = { folderPicker.launch(null) },
             modifier = Modifier.fillMaxWidth(),
-        ) {
-            Icon(Icons.Rounded.FolderOpen, null)
-            Spacer(Modifier.width(6.dp))
-            Text("Import Folder (DocumentTree)")
-        }
+        )
 
         if (showCameraQr) {
             TitaniumCard(modifier = Modifier.fillMaxWidth()) {
@@ -294,81 +302,60 @@ fun ImporterScreen(viewModel: ImporterViewModel = hiltViewModel()) {
                         showCameraQr = false
                         viewModel.importText(text, "qr-camera")
                     },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(220.dp),
+                    modifier = Modifier.fillMaxWidth().height(220.dp),
                 )
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = { imagePicker.launch("image/*") }) { Text("Scan Gallery") }
-                    OutlinedButton(onClick = { showCameraQr = false }) { Text("Close Camera") }
+                    VegaSecondaryButton(text = stringResource(DsR.string.import_scan_gallery), onClick = { imagePicker.launch("image/*") })
+                    VegaSecondaryButton(text = stringResource(DsR.string.import_close_camera), onClick = { showCameraQr = false })
                 }
             }
         }
 
-        // Raw multi-line text import
         TitaniumCard(modifier = Modifier.fillMaxWidth()) {
-            Text("Paste URI / Config / Base64 / YAML", style = MaterialTheme.typography.titleMedium)
+            Text(stringResource(DsR.string.import_raw_title), style = MaterialTheme.typography.titleMedium)
+            Spacer(Modifier.height(4.dp))
+            Text(stringResource(DsR.string.import_drop_hint), style = MaterialTheme.typography.labelSmall, color = LocalVegaColors.current.textMuted)
             Spacer(Modifier.height(8.dp))
             OutlinedTextField(
                 value = rawInput,
                 onValueChange = { rawInput = it },
-                placeholder = { Text("vless://…  |  .ovpn  |  WireGuard / AWG .conf  |  tg://proxy") },
+                placeholder = { Text(stringResource(DsR.string.import_raw_hint)) },
                 minLines = 4,
                 maxLines = 8,
                 modifier = Modifier.fillMaxWidth(),
             )
             Spacer(Modifier.height(10.dp))
-            Button(
-                onClick = { viewModel.importText(rawInput, "text-input") },
+            VegaPrimaryButton(
+                text = stringResource(DsR.string.import_submit),
+                icon = VegaIcons.Upload,
                 enabled = !isBusy && rawInput.isNotBlank(),
-                colors = ButtonDefaults.buttonColors(containerColor = VegaColors.EmeraldPulse),
-            ) {
-                Icon(Icons.Rounded.UploadFile, null)
-                Spacer(Modifier.width(6.dp))
-                Text("Import & Auto-Route")
-            }
+                onClick = { viewModel.importText(rawInput, "text-input") },
+                modifier = Modifier.fillMaxWidth(),
+            )
         }
 
-        // Subscription URL import
         TitaniumCard(modifier = Modifier.fillMaxWidth()) {
-            Text("Add Subscription URL", style = MaterialTheme.typography.titleMedium)
+            Text(stringResource(DsR.string.import_sub_title), style = MaterialTheme.typography.titleMedium)
             Spacer(Modifier.height(8.dp))
-            OutlinedTextField(
-                value = subName,
-                onValueChange = { subName = it },
-                label = { Text("Label") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
+            OutlinedTextField(value = subName, onValueChange = { subName = it }, label = { Text(stringResource(DsR.string.import_sub_label)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
             Spacer(Modifier.height(6.dp))
-            OutlinedTextField(
-                value = subUrl,
-                onValueChange = { subUrl = it },
-                label = { Text("HTTPS Subscription URL") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
+            OutlinedTextField(value = subUrl, onValueChange = { subUrl = it }, label = { Text(stringResource(DsR.string.import_sub_url)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
             Spacer(Modifier.height(10.dp))
-            Button(
-                onClick = { viewModel.importSubscription(subName, subUrl) },
+            VegaSecondaryButton(
+                text = stringResource(DsR.string.import_sub_submit),
+                icon = VegaIcons.CloudSync,
                 enabled = !isBusy && subUrl.startsWith("http"),
-            ) {
-                Text("Save & Refresh")
-            }
+                onClick = { viewModel.importSubscription(subName, subUrl) },
+            )
         }
 
-        // Honest Arman VPN notice
-        TitaniumCard(modifier = Modifier.fillMaxWidth(), accentBorder = VegaColors.AmberCaution.copy(alpha = 0.4f)) {
-            Text("Arman VPN (Mozilla Account)", style = MaterialTheme.typography.titleMedium)
-            Spacer(Modifier.height(4.dp))
-            Text(stringResource(DsR.string.arman_disclaimer), style = MaterialTheme.typography.labelSmall, color = VegaColors.AmberCaution)
-        }
+        VegaStateBanner(message = stringResource(DsR.string.arman_disclaimer), isError = false, isWarning = true)
 
         if (isBusy) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 CircularProgressIndicator(color = VegaColors.EmeraldPulse)
-                Text("Parsing & encrypting into SQLCipher Vault…")
+                Text(stringResource(DsR.string.import_busy))
             }
         }
 
@@ -377,18 +364,16 @@ fun ImporterScreen(viewModel: ImporterViewModel = hiltViewModel()) {
                 modifier = Modifier.fillMaxWidth(),
                 accentBorder = if (rep.failedCount > 0 && rep.importedCount == 0) VegaColors.CrimsonAlert else VegaColors.EmeraldPulse.copy(alpha = 0.5f),
             ) {
-                Text("Import Report", style = MaterialTheme.typography.titleMedium)
-                MonoMetricText(
-                    "Found=${rep.totalFound} · Saved=${rep.importedCount} · Dup=${rep.duplicateCount} · Failed=${rep.failedCount} · ${rep.durationMs}ms",
+                Text(stringResource(DsR.string.import_report_title), style = MaterialTheme.typography.titleMedium)
+                Text(
+                    stringResource(DsR.string.import_report_summary, rep.totalFound, rep.importedCount, rep.duplicateCount, rep.failedCount, rep.durationMs),
+                    style = MaterialTheme.typography.labelSmall,
                     color = VegaColors.EmeraldGlow,
-                    fontSizeSp = 11f,
                 )
                 Spacer(Modifier.height(8.dp))
                 rep.items.take(25).forEach { item ->
                     Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 3.dp),
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -410,8 +395,7 @@ fun ImporterScreen(viewModel: ImporterViewModel = hiltViewModel()) {
 }
 
 /**
- * 100% offline CameraX + ZXing QR Scanner. Zero Google Play Services dependency.
- * Only place in the entire app that uses AndroidView (PreviewView).
+ * 100% offline CameraX + ZXing QR Scanner (zero Google Play Services).
  */
 @Composable
 private fun OfflineQrCameraPreview(
@@ -424,9 +408,7 @@ private fun OfflineQrCameraPreview(
     val reader = remember { MultiFormatReader() }
     val handled = remember { AtomicBoolean(false) }
 
-    DisposableEffect(Unit) {
-        onDispose { executor.shutdown() }
-    }
+    DisposableEffect(Unit) { onDispose { executor.shutdown() } }
 
     AndroidView(
         modifier = modifier,
@@ -435,9 +417,7 @@ private fun OfflineQrCameraPreview(
             val cameraProviderFuture = ProcessCameraProvider.getInstance(ctx)
             cameraProviderFuture.addListener({
                 val provider = cameraProviderFuture.get()
-                val preview = Preview.Builder().build().also {
-                    it.surfaceProvider = previewView.surfaceProvider
-                }
+                val preview = Preview.Builder().build().also { it.surfaceProvider = previewView.surfaceProvider }
                 val analysis = ImageAnalysis.Builder()
                     .setTargetResolution(Size(640, 480))
                     .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
@@ -449,9 +429,7 @@ private fun OfflineQrCameraPreview(
                         val buf = plane.buffer
                         val bytes = ByteArray(buf.remaining())
                         buf.get(bytes)
-                        val src = PlanarYUVLuminanceSource(
-                            bytes, image.width, image.height, 0, 0, image.width, image.height, false,
-                        )
+                        val src = PlanarYUVLuminanceSource(bytes, image.width, image.height, 0, 0, image.width, image.height, false)
                         val text = runCatching { reader.decodeWithState(BinaryBitmap(HybridBinarizer(src))).text }.getOrNull()
                         if (!text.isNullOrBlank() && handled.compareAndSet(false, true)) {
                             ContextCompat.getMainExecutor(ctx).execute { onQrDetected(text) }

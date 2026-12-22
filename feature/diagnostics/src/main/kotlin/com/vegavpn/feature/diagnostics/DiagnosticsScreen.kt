@@ -1,7 +1,6 @@
 package com.vegavpn.feature.diagnostics
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -10,8 +9,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -19,6 +16,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -28,8 +26,15 @@ import androidx.lifecycle.viewModelScope
 import com.vegavpn.core.designsystem.LocalVegaColors
 import com.vegavpn.core.designsystem.LtrIsolated
 import com.vegavpn.core.designsystem.MonoMetricText
+import com.vegavpn.core.designsystem.R as DsR
 import com.vegavpn.core.designsystem.TitaniumCard
 import com.vegavpn.core.designsystem.VegaColors
+import com.vegavpn.core.designsystem.VegaEmptyState
+import com.vegavpn.core.designsystem.VegaIcons
+import com.vegavpn.core.designsystem.VegaPrimaryButton
+import com.vegavpn.core.designsystem.VegaSecondaryButton
+import com.vegavpn.core.designsystem.VegaStateBanner
+import com.vegavpn.core.designsystem.VegaTokens
 import com.vegavpn.core.diagnostics.DiagnosticLogEntry
 import com.vegavpn.core.diagnostics.LogLevel
 import com.vegavpn.core.diagnostics.OfflineCrashRecorder
@@ -103,41 +108,54 @@ fun DiagnosticsScreen(viewModel: DiagnosticsViewModel = hiltViewModel()) {
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = 16.dp),
+            .padding(horizontal = VegaTokens.SpaceLg),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         item {
             Spacer(Modifier.height(10.dp))
-            Text("Diagnostics & Leak Tests", style = MaterialTheme.typography.headlineMedium)
+            Text(stringResource(DsR.string.diag_title), style = MaterialTheme.typography.headlineMedium)
             Spacer(Modifier.height(8.dp))
             TitaniumCard(modifier = Modifier.fillMaxWidth()) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(
+                    VegaPrimaryButton(
+                        text = stringResource(if (testing) DsR.string.diag_testing else DsR.string.diag_run_leak),
                         onClick = viewModel::runLeakTest,
                         enabled = !testing,
-                        colors = ButtonDefaults.buttonColors(containerColor = VegaColors.EmeraldPulse),
-                    ) {
-                        Text(if (testing) "Testing…" else "Run IP / DNS Leak Test")
-                    }
-                    OutlinedButton(onClick = { clipboard.setText(AnnotatedString(viewModel.exportRedacted())) }) {
-                        Text("Copy Bundle")
-                    }
+                        icon = VegaIcons.Globe,
+                        modifier = Modifier.weight(1f),
+                    )
+                    VegaSecondaryButton(
+                        text = stringResource(DsR.string.diag_copy_bundle),
+                        onClick = { clipboard.setText(AnnotatedString(viewModel.exportRedacted())) },
+                        icon = VegaIcons.Copy,
+                    )
                 }
                 leak?.let { r ->
                     Spacer(Modifier.height(10.dp))
                     MonoMetricText("IPv4: ${r.externalIpV4 ?: "—"}  (${r.country ?: "?"})", fontSizeSp = 12f)
-                    MonoMetricText("IPv6: ${r.externalIpV6 ?: "Blocked / None"}", color = if (r.ipv6LeakDetected) VegaColors.CrimsonAlert else VegaColors.EmeraldGlow, fontSizeSp = 12f)
+                    MonoMetricText(
+                        "IPv6: ${r.externalIpV6 ?: stringResource(DsR.string.diag_ipv6_blocked)}",
+                        color = if (r.ipv6LeakDetected) VegaColors.CrimsonAlert else VegaColors.EmeraldGlow,
+                        fontSizeSp = 12f,
+                    )
                     MonoMetricText("ASN/ISP: ${r.asn ?: "—"} ${r.isp ?: ""}".trim(), color = ext.textMuted, fontSizeSp = 11f)
-                    MonoMetricText("HTTPS 204: ${if (r.http204Ok) "OK (${r.latencyMs}ms)" else "FAILED"}", color = if (r.http204Ok) VegaColors.EmeraldGlow else VegaColors.CrimsonAlert, fontSizeSp = 12f)
-                    r.error?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = VegaColors.AmberCaution) }
+                    MonoMetricText(
+                        "HTTPS 204: ${if (r.http204Ok) stringResource(DsR.string.diag_ok, r.latencyMs ?: 0) else stringResource(DsR.string.diag_failed)}",
+                        color = if (r.http204Ok) VegaColors.EmeraldGlow else VegaColors.CrimsonAlert,
+                        fontSizeSp = 12f,
+                    )
+                    r.error?.let {
+                        Spacer(Modifier.height(6.dp))
+                        VegaStateBanner(message = it, isError = false, isWarning = true)
+                    }
                 }
             }
             if (crashes.isNotEmpty()) {
                 Spacer(Modifier.height(8.dp))
                 TitaniumCard(modifier = Modifier.fillMaxWidth(), accentBorder = VegaColors.CrimsonAlert.copy(alpha = 0.5f)) {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("Offline Crash Records (${crashes.size})", style = MaterialTheme.typography.titleMedium, color = VegaColors.CrimsonAlert)
-                        OutlinedButton(onClick = viewModel::clearCrashes) { Text("Clear") }
+                        Text(stringResource(DsR.string.diag_crashes_title, crashes.size), style = MaterialTheme.typography.titleMedium, color = VegaColors.CrimsonAlert)
+                        OutlinedButton(onClick = viewModel::clearCrashes) { Text(stringResource(DsR.string.action_clear)) }
                     }
                     crashes.take(5).forEach { c ->
                         MonoMetricText("${c.exceptionType}: ${c.redactedMessage}", color = VegaColors.AmberCaution, fontSizeSp = 10.5f)
@@ -146,8 +164,19 @@ fun DiagnosticsScreen(viewModel: DiagnosticsViewModel = hiltViewModel()) {
             }
             Spacer(Modifier.height(8.dp))
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("Redacted Live Logs (${logs.size})", style = MaterialTheme.typography.titleMedium)
-                OutlinedButton(onClick = viewModel::clearLogs) { Text("Clear") }
+                Text(stringResource(DsR.string.diag_logs_title, logs.size), style = MaterialTheme.typography.titleMedium)
+                if (logs.isNotEmpty()) {
+                    OutlinedButton(onClick = viewModel::clearLogs) { Text(stringResource(DsR.string.action_clear)) }
+                }
+            }
+        }
+        if (logs.isEmpty()) {
+            item {
+                VegaEmptyState(
+                    icon = VegaIcons.Bug,
+                    title = stringResource(DsR.string.diag_logs_empty),
+                    description = stringResource(DsR.string.settings_about_body),
+                )
             }
         }
         items(logs.asReversed(), key = { it.id }) { entry ->

@@ -7,12 +7,13 @@ import com.vegavpn.core.model.NormalizedServerProfile
 import com.vegavpn.core.model.ProbeResult
 import com.vegavpn.core.model.RankedCandidate
 import com.vegavpn.core.model.ScoringWeights
+import com.vegavpn.core.model.ServerVerificationState
 import com.vegavpn.core.model.SmartConnectProfileType
 import kotlin.math.exp
 
 /**
- * Pure scoring, eligibility filtering, hysteresis, and exponential-backoff logic
- * for the 7-stage Smart Connect engine.
+ * Pure scoring, eligibility filtering, three-state verification ordering,
+ * hysteresis, and exponential-backoff logic for the 7-stage Smart Connect engine.
  */
 object SmartConnectScorer {
     const val MIN_DWELL_MS: Long = 60_000L
@@ -51,6 +52,7 @@ object SmartConnectScorer {
     /**
      * Formula:
      * S = wL*norm(L) + wJ*norm(J) + wP*(1 - P_loss) + wT*norm(T) + wD*norm(D) + wR*R_hist + wSec*Q_sec
+     * Applies a subtle trust bonus strictly for higher verified state (never fakes unmeasured metrics).
      */
     fun scoreCandidate(
         profile: NormalizedServerProfile,
@@ -68,13 +70,21 @@ object SmartConnectScorer {
         val rHist = profile.reliabilityScore.coerceIn(0f, 1f)
         val qSec = profile.securityQuality.coerceIn(0f, 1f)
 
-        return (w.wLatency * normL +
+        val base = (w.wLatency * normL +
             w.wJitter * normJ +
             w.wPacketLoss * normP +
             w.wThroughput * normT +
             w.wDns * normD +
             w.wReliability * rHist +
             w.wSecurity * qSec).coerceIn(0f, 1f)
+
+        val stateMultiplier = when (maxOf(probe.verificationState, profile.verificationState)) {
+            ServerVerificationState.TUNNEL_TRAFFIC_VERIFIED -> 1.0f
+            ServerVerificationState.PROTOCOL_VALIDATED -> 0.96f
+            ServerVerificationState.NETWORK_REACHABLE -> 0.90f
+            ServerVerificationState.UNVERIFIED -> 0.75f
+        }
+        return (base * stateMultiplier).coerceIn(0f, 1f)
     }
 
     fun rank(
@@ -91,12 +101,11 @@ object SmartConnectScorer {
             .filter { (p, probe) -> probe.reachable && isEligible(p, profileType, customFilter) }
             .map { (p, probe) ->
                 val s = scoreCandidate(p, probe, weights)
-                val reason = buildString {
-                    append("${probe.latencyMs ?: "?"}ms")
-                    probe.jitterMs?.let { append(" · jitter ${it}ms") }
-                    append(" · ${p.engineId.shortLabel}")
-                }
-                RankedCandidate(p, probe, s, reason)
+                val latText = probe.latencyMs?.let { "${it}ms" } ?: "N/A"
+                val jitText = probe.jitterMs?.let { "${it}ms" } ?: "N/A"
+                val effectiveState = maxOf(probe.verificationState, p.verificationState)
+                val reason = "$latText · jitter $jitText · ${effectiveState.label} · ${p.engineId.shortLabel}"
+                RankedCandidate(p.copy(verificationState = effectiveState), probe, s, reason)
             }
             .sortedByDescending { it.score }
     }
@@ -106,9 +115,6 @@ object SmartConnectScorer {
         return BACKOFF_DELAYS_SEC[idx]
     }
 
-    /**
-     * Hysteresis evaluator preventing connection flapping.
-     */
     class HysteresisTracker(
         private val minDwellMs: Long = MIN_DWELL_MS,
         private val requiredGainRatio: Float = HYSTERESIS_GAIN_RATIO,
@@ -150,7 +156,6 @@ object SmartConnectScorer {
         }
     }
 
-    // Smooth exponential decays bounded to [0, 1]
     private fun normalizeLatencyMs(ms: Int?): Float =
         if (ms == null || ms <= 0) 0.5f else exp(-ms / 250.0).toFloat().coerceIn(0f, 1f)
 

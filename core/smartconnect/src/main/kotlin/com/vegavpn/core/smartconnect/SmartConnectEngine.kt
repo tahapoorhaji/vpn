@@ -4,9 +4,9 @@ import com.vegavpn.core.database.VegaRepositories
 import com.vegavpn.core.diagnostics.VegaLogBuffer
 import com.vegavpn.core.model.CustomSmartProfileFilter
 import com.vegavpn.core.model.EngineId
-import com.vegavpn.core.model.NormalizedServerProfile
 import com.vegavpn.core.model.ProbeResult
 import com.vegavpn.core.model.RankedCandidate
+import com.vegavpn.core.model.ServerVerificationState
 import com.vegavpn.core.model.SmartConnectProfileType
 import com.vegavpn.core.network.VegaNetworkMonitor
 import com.vegavpn.engine.api.VpnEngine
@@ -23,12 +23,12 @@ import javax.inject.Singleton
 import kotlin.math.abs
 
 /**
- * 7-Stage Smart Connect Prober:
- * 1. Local pre-filter (<5ms)
- * 2. Protocol-aware reachability (Semaphore max 6)
- * 3. Top-K shortlist (K=5)
- * 4. Deep candidate evaluation (Semaphore max 2, 3-5 RTT samples + DNS RTT)
- * 5-7 handled in coordination with ConnectionOrchestrator.
+ * 7-Stage Smart Connect Prober enforcing the strict 3-state verification model:
+ * - NETWORK_REACHABLE: transport socket responds (never ICMP-only).
+ * - PROTOCOL_VALIDATED: protocol probe succeeded across multi-sample RTT + DNS check.
+ * - TUNNEL_TRAFFIC_VERIFIED: promoted strictly after real post-connect TUN HTTPS 204 verification.
+ *
+ * ZERO concurrent full tunnels opened during probing.
  */
 @Singleton
 class SmartConnectEngine @Inject constructor(
@@ -48,7 +48,7 @@ class SmartConnectEngine @Inject constructor(
             return@withContext emptyList()
         }
 
-        // Stage 1: Local pre-filter
+        // Stage 1: Local pre-filter (<5ms)
         onProgress("Filtering", 0, 0)
         val allCandidates = if (profileType.includesMtProto) {
             repos.getEligibleVpnServers()
@@ -60,7 +60,7 @@ class SmartConnectEngine @Inject constructor(
         }
         if (eligible.isEmpty()) return@withContext emptyList()
 
-        // Stage 2: Reachability (Semaphore max 6)
+        // Stage 2: Protocol-aware lightweight reachability (Semaphore max 6)
         val reachSem = Semaphore(6)
         var checked = 0
         val lock = Any()
@@ -72,6 +72,9 @@ class SmartConnectEngine @Inject constructor(
                         val creds = server.credentialProfileId?.let { repos.resolveCredential(it) }
                         val res = engine?.probeHealth(server, creds, 3000L)
                             ?: ProbeResult(server.id, false, error = "Engine missing")
+                        if (res.reachable && server.verificationState == ServerVerificationState.UNVERIFIED) {
+                            repos.setVerificationState(server.id, ServerVerificationState.NETWORK_REACHABLE)
+                        }
                         synchronized(lock) {
                             checked++
                             onProgress("Scanning", checked, eligible.size)
@@ -82,7 +85,6 @@ class SmartConnectEngine @Inject constructor(
             }.awaitAll()
         }
 
-        // Persist quick reachability
         val reachablePairs = quickResults.filter { it.second.reachable }
         quickResults.filterNot { it.second.reachable }.forEach { (server, _) ->
             val fails = server.consecutiveFailures + 1
@@ -104,7 +106,7 @@ class SmartConnectEngine @Inject constructor(
         // Stage 3: Top-K shortlist (K = 5)
         val shortlist = SmartConnectScorer.rank(reachablePairs, profileType, customFilter).take(5)
 
-        // Stage 4: Deep candidate evaluation (Semaphore max 2, 3 RTT samples + DNS RTT)
+        // Stage 4: Deep evaluation (Semaphore max 2, 3 RTT samples -> median Latency, MAD Jitter, Loss, DNS RTT)
         val deepSem = Semaphore(2)
         var deepDone = 0
         val deepPairs = coroutineScope {
@@ -116,10 +118,14 @@ class SmartConnectEngine @Inject constructor(
                         val creds = server.credentialProfileId?.let { repos.resolveCredential(it) }
                         val samples = mutableListOf<Int>()
                         var failures = 0
+                        var validated = false
                         repeat(3) {
                             val r = engine?.probeHealth(server, creds, 3000L)
                             if (r != null && r.reachable && r.latencyMs != null) {
                                 samples.add(r.latencyMs!!)
+                                if (r.verificationState >= ServerVerificationState.PROTOCOL_VALIDATED) {
+                                    validated = true
+                                }
                             } else {
                                 failures++
                             }
@@ -127,26 +133,38 @@ class SmartConnectEngine @Inject constructor(
                         val dnsMs = measureDnsRtt(server.host)
                         val sorted = samples.sorted()
                         val medianL = if (sorted.isNotEmpty()) sorted[sorted.size / 2] else null
-                        val jitter = if (samples.size >= 2) {
-                            samples.zipWithNext { a, b -> abs(b - a) }.average().toInt()
+                        // Median Absolute Deviation (MAD) jitter metric
+                        val madJitter = if (medianL != null && samples.size >= 2) {
+                            val devs = samples.map { abs(it - medianL) }.sorted()
+                            devs[devs.size / 2]
                         } else {
-                            0
+                            null
                         }
                         val lossPct = (failures / 3f) * 100f
+                        val newState = when {
+                            server.verificationState == ServerVerificationState.TUNNEL_TRAFFIC_VERIFIED -> ServerVerificationState.TUNNEL_TRAFFIC_VERIFIED
+                            validated -> ServerVerificationState.PROTOCOL_VALIDATED
+                            samples.isNotEmpty() -> ServerVerificationState.NETWORK_REACHABLE
+                            else -> ServerVerificationState.UNVERIFIED
+                        }
+                        if (samples.isNotEmpty()) {
+                            repos.setVerificationState(server.id, newState)
+                        }
                         val probe = ProbeResult(
                             serverId = server.id,
                             reachable = samples.isNotEmpty(),
                             latencyMs = medianL,
-                            jitterMs = jitter,
+                            jitterMs = madJitter,
                             lossPercent = lossPct,
                             dnsMs = dnsMs,
-                            throughputKbps = server.lastThroughputKbps,
+                            throughputKbps = server.lastThroughputKbps, // Never fabricated pre-connect
                             probeMethod = candidate.probe.probeMethod,
+                            verificationState = newState,
                         )
                         repos.recordProbeResult(
                             serverId = server.id,
                             latencyMs = medianL,
-                            jitterMs = jitter,
+                            jitterMs = madJitter,
                             lossPercent = lossPct,
                             dnsMs = dnsMs,
                             throughputKbps = server.lastThroughputKbps,

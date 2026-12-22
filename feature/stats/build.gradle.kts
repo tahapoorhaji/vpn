@@ -19,6 +19,7 @@ dependencies {
     api(project(":core:designsystem"))
     api(project(":core:database"))
     api(project(":core:vpn"))
+    implementation(libs.vico.compose.m3)
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation(libs.androidx.hilt.navigation.compose)

@@ -2,6 +2,10 @@ package com.vegavpn.feature.servers
 
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.animation.AnimatedVisibilityScope
+import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.animation.SharedTransitionScope
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -14,15 +18,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.Favorite
-import androidx.compose.material.icons.rounded.FavoriteBorder
-import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.Send
-import androidx.compose.material.icons.rounded.Warning
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -38,6 +35,7 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -59,15 +57,23 @@ import com.vegavpn.core.designsystem.MonoMetricText
 import com.vegavpn.core.designsystem.R as DsR
 import com.vegavpn.core.designsystem.TitaniumCard
 import com.vegavpn.core.designsystem.VegaColors
+import com.vegavpn.core.designsystem.VegaEmptyState
+import com.vegavpn.core.designsystem.VegaIcons
+import com.vegavpn.core.designsystem.VegaStateBanner
+import com.vegavpn.core.designsystem.VegaTokens
+import com.vegavpn.core.designsystem.VerificationStateBadge
 import com.vegavpn.core.model.CapabilityFlag
 import com.vegavpn.core.model.ConnectionState
+import com.vegavpn.core.model.EngineId
 import com.vegavpn.core.model.ServerListItem
+import com.vegavpn.core.model.ServerVerificationState
 import com.vegavpn.core.vpn.ConnectionOrchestrator
 import com.vegavpn.engine.mtproto.MtProtoParser
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -77,9 +83,14 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
+enum class ServerSortMode { LATENCY, NAME, RELIABILITY }
+
 @Immutable
 data class ServersUiState(
     val query: String = "",
+    val favoritesOnly: Boolean = false,
+    val selectedEngineFilter: EngineId? = null,
+    val sortMode: ServerSortMode = ServerSortMode.LATENCY,
     val vpnServers: ImmutableList<ServerListItem> = persistentListOf(),
     val mtProtoProxies: ImmutableList<ServerListItem> = persistentListOf(),
 )
@@ -90,22 +101,39 @@ class ServersViewModel @Inject constructor(
     private val orchestrator: ConnectionOrchestrator,
 ) : ViewModel() {
     private val searchQuery = MutableStateFlow("")
+    private val favoritesOnly = MutableStateFlow(false)
+    private val selectedEngine = MutableStateFlow<EngineId?>(null)
+    private val sortMode = MutableStateFlow(ServerSortMode.LATENCY)
 
-    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    @OptIn(ExperimentalCoroutinesApi::class)
     val uiState: StateFlow<ServersUiState> = combine(
-        searchQuery,
+        combine(searchQuery, favoritesOnly, selectedEngine, sortMode) { q, fav, eng, sort ->
+            FilterParams(q, fav, eng, sort)
+        },
         searchQuery.flatMapLatest { q -> repos.searchVpnServersFts(q) },
         repos.observeMtProtoProxies(),
         orchestrator.connectionState,
-    ) { q, vpnList, mtpList, conn ->
+    ) { fp, vpnList, mtpList, conn ->
         val activeId = (conn as? ConnectionState.Connected)?.session?.serverId
-        val needle = q.trim().lowercase()
-        val matchMtp: (com.vegavpn.core.model.NormalizedServerProfile) -> Boolean = { p ->
-            needle.isEmpty() || p.name.lowercase().contains(needle) || p.host.lowercase().contains(needle)
+        val needle = fp.query.trim().lowercase()
+        val filteredVpn = vpnList
+            .filter { p -> (!fp.favoritesOnly || p.isFavorite) && (fp.engine == null || p.engineId == fp.engine) }
+            .let { list ->
+                when (fp.sort) {
+                    ServerSortMode.LATENCY -> list.sortedWith(compareByDescending<com.vegavpn.core.model.NormalizedServerProfile> { it.isFavorite }.thenBy { it.lastLatencyMs ?: Int.MAX_VALUE })
+                    ServerSortMode.NAME -> list.sortedBy { it.name.lowercase() }
+                    ServerSortMode.RELIABILITY -> list.sortedByDescending { it.reliabilityScore }
+                }
+            }
+        val filteredMtp = mtpList.filter { p ->
+            (!fp.favoritesOnly || p.isFavorite) && (needle.isEmpty() || p.name.lowercase().contains(needle) || p.host.lowercase().contains(needle))
         }
         ServersUiState(
-            query = q,
-            vpnServers = vpnList.map { p ->
+            query = fp.query,
+            favoritesOnly = fp.favoritesOnly,
+            selectedEngineFilter = fp.engine,
+            sortMode = fp.sort,
+            vpnServers = filteredVpn.map { p ->
                 ServerListItem(
                     id = p.id,
                     name = p.name,
@@ -127,7 +155,7 @@ class ServersViewModel @Inject constructor(
                     verificationState = p.verificationState,
                 )
             }.toImmutableList(),
-            mtProtoProxies = mtpList.filter(matchMtp).map { p ->
+            mtProtoProxies = filteredMtp.map { p ->
                 ServerListItem(
                     id = p.id,
                     name = p.name,
@@ -146,45 +174,47 @@ class ServersViewModel @Inject constructor(
                     reliabilityScore = p.reliabilityScore,
                     warningCount = 0,
                     tags = p.tags.toImmutableList(),
+                    verificationState = p.verificationState,
                 )
             }.toImmutableList(),
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ServersUiState())
 
-    fun setQuery(q: String) {
-        searchQuery.value = q
-    }
+    private data class FilterParams(
+        val query: String,
+        val favoritesOnly: Boolean,
+        val engine: EngineId?,
+        val sort: ServerSortMode,
+    )
 
-    fun toggleFavorite(id: String, current: Boolean) {
-        viewModelScope.launch { repos.setFavorite(id, !current) }
-    }
-
-    fun delete(id: String) {
-        viewModelScope.launch { repos.deleteServer(id) }
-    }
-
+    fun setQuery(q: String) { searchQuery.value = q }
+    fun toggleFavoritesFilter() { favoritesOnly.value = !favoritesOnly.value }
+    fun setEngineFilter(engineId: EngineId?) { selectedEngine.value = if (selectedEngine.value == engineId) null else engineId }
+    fun setSortMode(mode: ServerSortMode) { sortMode.value = mode }
+    fun toggleFavorite(id: String, current: Boolean) { viewModelScope.launch { repos.setFavorite(id, !current) } }
+    fun delete(id: String) { viewModelScope.launch { repos.deleteServer(id) } }
     fun connect(id: String, requestVpnPermission: (() -> Unit) -> Unit) {
-        requestVpnPermission {
-            viewModelScope.launch { orchestrator.connectServer(id) }
-        }
+        requestVpnPermission { viewModelScope.launch { orchestrator.connectServer(id) } }
     }
-
     suspend fun getRawConfig(id: String): String? = repos.getServerRawConfig(id)
 }
 
+@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 fun ServersScreen(
     onNavigateImport: () -> Unit,
     onNavigateSubscriptions: () -> Unit,
     onRequestVpnPermission: (onGranted: () -> Unit) -> Unit,
     onOpenDetails: (String) -> Unit = {},
+    sharedTransitionScope: SharedTransitionScope? = null,
+    animatedVisibilityScope: AnimatedVisibilityScope? = null,
     viewModel: ServersViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     var selectedTab by remember { mutableIntStateOf(0) }
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
-    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val scope = rememberCoroutineScope()
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -193,7 +223,7 @@ fun ServersScreen(
                 onClick = onNavigateImport,
                 containerColor = VegaColors.EmeraldPulse,
             ) {
-                Icon(Icons.Rounded.Add, contentDescription = stringResource(DsR.string.quick_import))
+                Icon(VegaIcons.Plus, contentDescription = stringResource(DsR.string.quick_import))
             }
         },
     ) { padding ->
@@ -201,7 +231,7 @@ fun ServersScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
-                .padding(horizontal = 16.dp),
+                .padding(horizontal = VegaTokens.SpaceLg),
         ) {
             Spacer(Modifier.height(10.dp))
             Row(
@@ -211,99 +241,169 @@ fun ServersScreen(
             ) {
                 Text(stringResource(DsR.string.nav_servers), style = MaterialTheme.typography.headlineMedium)
                 TextButton(onClick = onNavigateSubscriptions) {
-                    Text("Subscriptions", color = VegaColors.EmeraldGlow)
+                    Text(stringResource(DsR.string.servers_subscriptions), color = VegaColors.EmeraldGlow)
                 }
             }
             Spacer(Modifier.height(8.dp))
             OutlinedTextField(
                 value = state.query,
                 onValueChange = viewModel::setQuery,
-                leadingIcon = { Icon(Icons.Rounded.Search, null) },
-                placeholder = { Text("Filter name, host, engine…") },
+                leadingIcon = { Icon(VegaIcons.Search, null, modifier = Modifier.size(18.dp)) },
+                placeholder = { Text(stringResource(DsR.string.servers_search_hint)) },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
             )
             Spacer(Modifier.height(8.dp))
             PrimaryTabRow(selectedTabIndex = selectedTab) {
-                Tab(selected = selectedTab == 0, onClick = { selectedTab = 0 }, text = { Text("VPN (${state.vpnServers.size})") })
-                Tab(selected = selectedTab == 1, onClick = { selectedTab = 1 }, text = { Text("Telegram MTProto (${state.mtProtoProxies.size})") })
+                Tab(selected = selectedTab == 0, onClick = { selectedTab = 0 }, text = { Text(stringResource(DsR.string.servers_tab_vpn, state.vpnServers.size)) })
+                Tab(selected = selectedTab == 1, onClick = { selectedTab = 1 }, text = { Text(stringResource(DsR.string.servers_tab_mtproto, state.mtProtoProxies.size)) })
             }
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(8.dp))
 
             if (selectedTab == 0) {
-                LazyColumn(
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.fillMaxSize(),
+                // Multi-facet filter, engine tags & sort chips
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    items(
-                        items = state.vpnServers,
-                        key = { it.id },
-                        contentType = { it.engineId },
-                    ) { item ->
-                        ServerRowCard(
-                            item = item,
-                            onDetails = { onOpenDetails(item.id) },
-                            onConnect = { viewModel.connect(item.id, onRequestVpnPermission) },
-                            onFavorite = { viewModel.toggleFavorite(item.id, item.isFavorite) },
-                            onDelete = { viewModel.delete(item.id) },
+                    FilterChip(
+                        selected = !state.favoritesOnly && state.selectedEngineFilter == null,
+                        onClick = { if (state.favoritesOnly) viewModel.toggleFavoritesFilter(); viewModel.setEngineFilter(null) },
+                        label = { Text(stringResource(DsR.string.servers_filter_all)) },
+                    )
+                    FilterChip(
+                        selected = state.favoritesOnly,
+                        onClick = viewModel::toggleFavoritesFilter,
+                        label = { Text(stringResource(DsR.string.servers_filter_favorites)) },
+                    )
+                    FilterChip(
+                        selected = state.sortMode == ServerSortMode.LATENCY,
+                        onClick = { viewModel.setSortMode(ServerSortMode.LATENCY) },
+                        label = { Text(stringResource(DsR.string.servers_sort_latency)) },
+                    )
+                    FilterChip(
+                        selected = state.sortMode == ServerSortMode.NAME,
+                        onClick = { viewModel.setSortMode(ServerSortMode.NAME) },
+                        label = { Text(stringResource(DsR.string.servers_sort_name)) },
+                    )
+                    FilterChip(
+                        selected = state.sortMode == ServerSortMode.RELIABILITY,
+                        onClick = { viewModel.setSortMode(ServerSortMode.RELIABILITY) },
+                        label = { Text(stringResource(DsR.string.servers_sort_reliability)) },
+                    )
+                    EngineId.entries.filter { it.isDeviceWideVpn }.forEach { eng ->
+                        FilterChip(
+                            selected = state.selectedEngineFilter == eng,
+                            onClick = { viewModel.setEngineFilter(eng) },
+                            label = { Text(eng.shortLabel) },
                         )
                     }
-                    item(key = "bottom_spacer") { Spacer(Modifier.height(80.dp)) }
                 }
-            } else {
-                Column(modifier = Modifier.fillMaxSize()) {
-                    TitaniumCard(
-                        modifier = Modifier.fillMaxWidth(),
-                        accentBorder = VegaColors.AmberCaution.copy(alpha = 0.5f),
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Rounded.Warning, null, tint = VegaColors.AmberCaution, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text(
-                                text = stringResource(DsR.string.mtproto_badge_warning),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = VegaColors.AmberCaution,
-                            )
-                        }
-                    }
-                    Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(8.dp))
+
+                if (state.vpnServers.isEmpty()) {
+                    VegaEmptyState(
+                        icon = VegaIcons.Server,
+                        title = stringResource(DsR.string.no_servers_title),
+                        description = stringResource(
+                            if (state.query.isNotBlank() || state.favoritesOnly || state.selectedEngineFilter != null) {
+                                DsR.string.servers_empty_filtered
+                            } else {
+                                DsR.string.no_servers_yet
+                            },
+                        ),
+                        actionLabel = stringResource(DsR.string.quick_import),
+                        onAction = onNavigateImport,
+                    )
+                } else {
                     LazyColumn(
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                         modifier = Modifier.fillMaxSize(),
                     ) {
                         items(
-                            items = state.mtProtoProxies,
+                            items = state.vpnServers,
                             key = { it.id },
                             contentType = { it.engineId },
                         ) { item ->
-                            TitaniumCard(modifier = Modifier.fillMaxWidth()) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(item.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                        LtrIsolated {
-                                            Text("${item.host}:${item.port} · ${item.transportLabel}", style = MaterialTheme.typography.labelSmall, color = LocalVegaColors.current.textMuted)
-                                        }
-                                    }
-                                    IconButton(
-                                        onClick = {
-                                            scope.launch {
-                                                val raw = viewModel.getRawConfig(item.id) ?: return@launch
-                                                val link = if (raw.startsWith("tg://", true)) raw else MtProtoParser.buildTelegramDeepLink(item.host, item.port, "")
-                                                clipboard.setText(AnnotatedString(link))
-                                                runCatching {
-                                                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(link)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                                                }
-                                            }
-                                        },
+                            val sharedMod = if (sharedTransitionScope != null && animatedVisibilityScope != null) {
+                                with(sharedTransitionScope) {
+                                    Modifier.fillMaxWidth().sharedElement(
+                                        rememberSharedContentState(key = "server-card-${item.id}"),
+                                        animatedVisibilityScope = animatedVisibilityScope,
+                                    )
+                                }
+                            } else {
+                                Modifier.fillMaxWidth()
+                            }
+                            ServerRowCard(
+                                item = item,
+                                modifier = sharedMod,
+                                onDetails = { onOpenDetails(item.id) },
+                                onConnect = { viewModel.connect(item.id, onRequestVpnPermission) },
+                                onFavorite = { viewModel.toggleFavorite(item.id, item.isFavorite) },
+                                onDelete = { viewModel.delete(item.id) },
+                            )
+                        }
+                        item(key = "bottom_spacer") { Spacer(Modifier.height(80.dp)) }
+                    }
+                }
+            } else {
+                Column(modifier = Modifier.fillMaxSize()) {
+                    VegaStateBanner(
+                        message = stringResource(DsR.string.mtproto_badge_warning),
+                        isError = false,
+                        isWarning = true,
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    if (state.mtProtoProxies.isEmpty()) {
+                        VegaEmptyState(
+                            icon = VegaIcons.Send,
+                            title = stringResource(DsR.string.mtproto_empty_title),
+                            description = stringResource(DsR.string.mtproto_empty_desc),
+                            actionLabel = stringResource(DsR.string.quick_import),
+                            onAction = onNavigateImport,
+                        )
+                    } else {
+                        LazyColumn(
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxSize(),
+                        ) {
+                            items(
+                                items = state.mtProtoProxies,
+                                key = { it.id },
+                                contentType = { it.engineId },
+                            ) { item ->
+                                TitaniumCard(modifier = Modifier.fillMaxWidth()) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically,
                                     ) {
-                                        Icon(Icons.Rounded.Send, contentDescription = "Open in Telegram", tint = VegaColors.CyanAccent)
-                                    }
-                                    IconButton(onClick = { viewModel.delete(item.id) }) {
-                                        Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete")
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(item.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            LtrIsolated {
+                                                Text("${item.host}:${item.port} · ${item.transportLabel}", style = MaterialTheme.typography.labelSmall, color = LocalVegaColors.current.textMuted)
+                                            }
+                                        }
+                                        IconButton(
+                                            onClick = {
+                                                scope.launch {
+                                                    val raw = viewModel.getRawConfig(item.id) ?: return@launch
+                                                    val link = if (raw.startsWith("tg://", true)) raw else MtProtoParser.buildTelegramDeepLink(item.host, item.port, "")
+                                                    clipboard.setText(AnnotatedString(link))
+                                                    runCatching {
+                                                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(link)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                                                    }
+                                                }
+                                            },
+                                        ) {
+                                            Icon(VegaIcons.Send, contentDescription = stringResource(DsR.string.mtproto_open_telegram), tint = VegaColors.CyanAccent, modifier = Modifier.size(18.dp))
+                                        }
+                                        IconButton(onClick = { viewModel.delete(item.id) }) {
+                                            Icon(VegaIcons.Trash, contentDescription = stringResource(DsR.string.action_delete), modifier = Modifier.size(18.dp))
+                                        }
                                     }
                                 }
                             }
@@ -318,14 +418,23 @@ fun ServersScreen(
 @Composable
 private fun ServerRowCard(
     item: ServerListItem,
+    modifier: Modifier = Modifier,
     onDetails: () -> Unit,
     onConnect: () -> Unit,
     onFavorite: () -> Unit,
     onDelete: () -> Unit,
 ) {
     val ext = LocalVegaColors.current
+    val vLabel = stringResource(
+        when (item.verificationState) {
+            ServerVerificationState.TUNNEL_TRAFFIC_VERIFIED -> DsR.string.verify_tunnel_verified
+            ServerVerificationState.PROTOCOL_VALIDATED -> DsR.string.verify_protocol_validated
+            ServerVerificationState.NETWORK_REACHABLE -> DsR.string.verify_network_reachable
+            ServerVerificationState.UNVERIFIED -> DsR.string.verify_unverified
+        },
+    )
     TitaniumCard(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = modifier,
         accentBorder = if (item.isActive) VegaColors.EmeraldPulse else null,
         onClick = onDetails,
     ) {
@@ -347,29 +456,33 @@ private fun ServerRowCard(
                 Spacer(Modifier.height(6.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                     EngineBadge(item.engineId)
-                    if (item.isMissingCredentials) {
-                        Text("Needs Vault creds", style = MaterialTheme.typography.labelSmall, color = VegaColors.AmberCaution)
-                    }
-                    if (item.isRestrictedPorts) {
-                        Text("Restricted ports", style = MaterialTheme.typography.labelSmall, color = VegaColors.AmberCaution)
-                    }
+                    VerificationStateBadge(item.verificationState, vLabel)
                     item.lastLatencyMs?.let {
                         MonoMetricText("${it}ms", color = VegaColors.EmeraldGlow, fontSizeSp = 11f)
                     }
                 }
+                if (item.isMissingCredentials || item.isRestrictedPorts) {
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = stringResource(if (item.isMissingCredentials) DsR.string.servers_needs_creds else DsR.string.servers_restricted_ports),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = VegaColors.AmberCaution,
+                    )
+                }
             }
             IconButton(onClick = onFavorite) {
                 Icon(
-                    imageVector = if (item.isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                    contentDescription = "Favorite",
+                    imageVector = VegaIcons.Heart,
+                    contentDescription = stringResource(DsR.string.action_favorite),
                     tint = if (item.isFavorite) VegaColors.CrimsonAlert else ext.textMuted,
+                    modifier = Modifier.size(18.dp),
                 )
             }
             IconButton(onClick = onConnect) {
-                Icon(Icons.Rounded.PlayArrow, contentDescription = "Connect", tint = VegaColors.EmeraldPulse)
+                Icon(VegaIcons.Play, contentDescription = stringResource(DsR.string.action_connect), tint = VegaColors.EmeraldPulse, modifier = Modifier.size(18.dp))
             }
             IconButton(onClick = onDelete) {
-                Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete", tint = ext.textMuted)
+                Icon(VegaIcons.Trash, contentDescription = stringResource(DsR.string.action_delete), tint = ext.textMuted, modifier = Modifier.size(18.dp))
             }
         }
     }

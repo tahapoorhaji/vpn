@@ -1,6 +1,6 @@
 package com.vegavpn.feature.stats
 
-import androidx.compose.foundation.Canvas
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -20,21 +20,33 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
+import com.patrykandpatrick.vico.compose.cartesian.CartesianChartHost
+import com.patrykandpatrick.vico.compose.cartesian.axis.HorizontalAxis
+import com.patrykandpatrick.vico.compose.cartesian.axis.VerticalAxis
+import com.patrykandpatrick.vico.compose.cartesian.data.CartesianChartModelProducer
+import com.patrykandpatrick.vico.compose.cartesian.data.columnSeries
+import com.patrykandpatrick.vico.compose.cartesian.data.lineSeries
+import com.patrykandpatrick.vico.compose.cartesian.layer.rememberColumnCartesianLayer
+import com.patrykandpatrick.vico.compose.cartesian.layer.rememberLineCartesianLayer
+import com.patrykandpatrick.vico.compose.cartesian.rememberCartesianChart
 import com.vegavpn.core.database.VegaRepositories
 import com.vegavpn.core.designsystem.EngineBadge
 import com.vegavpn.core.designsystem.LocalVegaColors
+import com.vegavpn.core.designsystem.LocalVegaReducedMotion
+import com.vegavpn.core.designsystem.LtrIsolated
 import com.vegavpn.core.designsystem.MonoMetricText
+import com.vegavpn.core.designsystem.R as DsR
 import com.vegavpn.core.designsystem.TitaniumCard
 import com.vegavpn.core.designsystem.VegaColors
+import com.vegavpn.core.designsystem.VegaEmptyState
+import com.vegavpn.core.designsystem.VegaIcons
+import com.vegavpn.core.designsystem.VegaTokens
 import com.vegavpn.core.model.ConnectionHistoryEntry
 import com.vegavpn.core.model.TrafficSnapshot
 import com.vegavpn.core.vpn.ConnectionOrchestrator
@@ -75,56 +87,156 @@ class StatsViewModel @Inject constructor(
 fun StatsScreen(viewModel: StatsViewModel = hiltViewModel()) {
     val history by viewModel.history.collectAsStateWithLifecycle()
     val snap by viewModel.liveTraffic.collectAsStateWithLifecycle()
-    val samples = remember { mutableStateListOf<Float>() }
-    LaunchedEffect(snap.timestampEpochMs) {
-        samples.add((snap.rxBytesPerSec / 1024f).coerceAtLeast(0f))
-        if (samples.size > 40) samples.removeAt(0)
-    }
+    val reducedMotion = LocalVegaReducedMotion.current
     val ext = LocalVegaColors.current
+
+    val bandwidthSamples = remember { mutableStateListOf<Float>() }
+    val bandwidthProducer = remember { CartesianChartModelProducer() }
+    val latencyProducer = remember { CartesianChartModelProducer() }
+    val engineProducer = remember { CartesianChartModelProducer() }
+
+    LaunchedEffect(snap.timestampEpochMs) {
+        if (snap.timestampEpochMs > 0L) {
+            bandwidthSamples.add((snap.rxBytesPerSec / 1024f).coerceAtLeast(0f))
+            if (bandwidthSamples.size > 32) bandwidthSamples.removeAt(0)
+            if (bandwidthSamples.isNotEmpty()) {
+                bandwidthProducer.runTransaction {
+                    lineSeries { series(bandwidthSamples.toList()) }
+                }
+            }
+        }
+    }
+
+    LaunchedEffect(history) {
+        val latencies = history.mapNotNull { it.averageLatencyMs?.toFloat() }.takeLast(20)
+        if (latencies.isNotEmpty()) {
+            latencyProducer.runTransaction {
+                lineSeries { series(latencies) }
+            }
+        }
+        val engineCounts = history.groupingBy { it.engineId }.eachCount().values.map { it.toFloat() }
+        if (engineCounts.isNotEmpty()) {
+            engineProducer.runTransaction {
+                columnSeries { series(engineCounts) }
+            }
+        }
+    }
+
+    val animSpec = if (reducedMotion) tween<Float>(0) else tween<Float>(280)
 
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+            .padding(horizontal = VegaTokens.SpaceLg),
+        verticalArrangement = Arrangement.spacedBy(VegaTokens.SpaceMd),
     ) {
         item {
             Spacer(Modifier.height(10.dp))
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("Statistics & History", style = MaterialTheme.typography.headlineMedium)
-                TextButton(onClick = viewModel::clearHistory) { Text("Clear") }
-            }
-            TitaniumCard(modifier = Modifier.fillMaxWidth()) {
-                Text("Live Downlink Throughput (KB/s)", style = MaterialTheme.typography.labelMedium, color = ext.textMuted)
-                Spacer(Modifier.height(6.dp))
-                Canvas(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(120.dp),
-                ) {
-                    val maxVal = (samples.maxOrNull() ?: 10f).coerceAtLeast(10f)
-                    val path = Path()
-                    val stepX = if (samples.size > 1) size.width / (samples.size - 1) else size.width
-                    samples.forEachIndexed { idx, v ->
-                        val x = idx * stepX
-                        val y = size.height - ((v / maxVal) * size.height * 0.9f)
-                        if (idx == 0) path.moveTo(x, y) else path.lineTo(x, y)
-                    }
-                    drawLine(ext.hairline, Offset(0f, size.height), Offset(size.width, size.height), strokeWidth = 1.dp.toPx())
-                    if (samples.size >= 2) {
-                        drawPath(path, color = VegaColors.EmeraldPulse, style = Stroke(width = 2.5.dp.toPx(), cap = StrokeCap.Round))
+                Text(stringResource(DsR.string.stats_title), style = MaterialTheme.typography.headlineMedium)
+                if (history.isNotEmpty()) {
+                    TextButton(onClick = viewModel::clearHistory) {
+                        Text(stringResource(DsR.string.action_clear))
                     }
                 }
-                MonoMetricText("Current ↓ ${snap.rxBytesPerSec / 1024} KB/s · ↑ ${snap.txBytesPerSec / 1024} KB/s", color = VegaColors.EmeraldGlow, fontSizeSp = 12f)
             }
         }
+
+        // Vico 3.x Real Bandwidth Line Chart (RTL-safe via LTR chart axis isolation)
+        item {
+            TitaniumCard(modifier = Modifier.fillMaxWidth()) {
+                Text(stringResource(DsR.string.stats_downlink_title), style = MaterialTheme.typography.titleMedium)
+                Spacer(Modifier.height(6.dp))
+                if (bandwidthSamples.size >= 2) {
+                    LtrIsolated {
+                        CartesianChartHost(
+                            chart = rememberCartesianChart(
+                                rememberLineCartesianLayer(),
+                                startAxis = VerticalAxis.rememberStart(),
+                                bottomAxis = HorizontalAxis.rememberBottom(),
+                            ),
+                            modelProducer = bandwidthProducer,
+                            animationSpec = animSpec,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(160.dp),
+                        )
+                    }
+                } else {
+                    Text(stringResource(DsR.string.stats_no_chart_data), style = MaterialTheme.typography.bodyMedium, color = ext.textMuted)
+                }
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    stringResource(DsR.string.stats_current_rate, snap.rxBytesPerSec / 1024, snap.txBytesPerSec / 1024),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = VegaColors.EmeraldGlow,
+                )
+            }
+        }
+
+        // Vico 3.x Latency History Chart
+        if (history.any { it.averageLatencyMs != null }) {
+            item {
+                TitaniumCard(modifier = Modifier.fillMaxWidth()) {
+                    Text(stringResource(DsR.string.stats_latency_title), style = MaterialTheme.typography.titleMedium)
+                    Spacer(Modifier.height(6.dp))
+                    LtrIsolated {
+                        CartesianChartHost(
+                            chart = rememberCartesianChart(
+                                rememberLineCartesianLayer(),
+                                startAxis = VerticalAxis.rememberStart(),
+                                bottomAxis = HorizontalAxis.rememberBottom(),
+                            ),
+                            modelProducer = latencyProducer,
+                            animationSpec = animSpec,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(150.dp),
+                        )
+                    }
+                }
+            }
+        }
+
+        // Vico 3.x Engine Usage Column Chart
+        if (history.isNotEmpty()) {
+            item {
+                TitaniumCard(modifier = Modifier.fillMaxWidth()) {
+                    Text(stringResource(DsR.string.stats_engine_title), style = MaterialTheme.typography.titleMedium)
+                    Spacer(Modifier.height(6.dp))
+                    LtrIsolated {
+                        CartesianChartHost(
+                            chart = rememberCartesianChart(
+                                rememberColumnCartesianLayer(),
+                                startAxis = VerticalAxis.rememberStart(),
+                                bottomAxis = HorizontalAxis.rememberBottom(),
+                            ),
+                            modelProducer = engineProducer,
+                            animationSpec = animSpec,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(150.dp),
+                        )
+                    }
+                }
+            }
+        } else {
+            item {
+                VegaEmptyState(
+                    icon = VegaIcons.BarChart,
+                    title = stringResource(DsR.string.history_empty_title),
+                    description = stringResource(DsR.string.stats_no_chart_data),
+                )
+            }
+        }
+
         items(history, key = { it.id }) { h ->
             TitaniumCard(modifier = Modifier.fillMaxWidth()) {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(h.serverName, style = MaterialTheme.typography.bodyLarge)
                         MonoMetricText(
-                            "↓ ${(h.rxBytes / 1024)}KB · ↑ ${(h.txBytes / 1024)}KB · ${h.disconnectReason}",
+                            "↓ ${h.rxBytes / 1024}KB · ↑ ${h.txBytes / 1024}KB · ${h.disconnectReason}",
                             color = ext.textMuted,
                             fontSizeSp = 11f,
                         )

@@ -86,4 +86,22 @@ class SmartConnectScorerTest {
         )
         assertEquals("fast", ranked.first().profile.id)
     }
+
+    @Test
+    fun threeStateModelPrefersTunnelVerifiedOverNetworkReachable() {
+        val reachable = sampleServer("r", EngineId.SING_BOX).copy(verificationState = com.vegavpn.core.model.ServerVerificationState.NETWORK_REACHABLE)
+        val verified = sampleServer("v", EngineId.SING_BOX).copy(verificationState = com.vegavpn.core.model.ServerVerificationState.TUNNEL_TRAFFIC_VERIFIED)
+        val weights = SmartConnectProfileType.AUTO.toWeights()
+        val sReach = SmartConnectScorer.scoreCandidate(
+            reachable,
+            ProbeResult("r", true, latencyMs = 45, jitterMs = 5, verificationState = com.vegavpn.core.model.ServerVerificationState.NETWORK_REACHABLE),
+            weights,
+        )
+        val sVer = SmartConnectScorer.scoreCandidate(
+            verified,
+            ProbeResult("v", true, latencyMs = 45, jitterMs = 5, verificationState = com.vegavpn.core.model.ServerVerificationState.TUNNEL_TRAFFIC_VERIFIED),
+            weights,
+        )
+        assertTrue("TUNNEL_TRAFFIC_VERIFIED ($sVer) must outrank NETWORK_REACHABLE ($sReach)", sVer > sReach)
+    }
 }

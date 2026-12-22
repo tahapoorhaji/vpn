@@ -1,26 +1,27 @@
 package com.vegavpn.feature.settings
 
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatDelegate
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -32,6 +33,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.core.os.LocaleListCompat
@@ -43,8 +45,15 @@ import com.vegavpn.core.crypto.VegaBackupCrypto
 import com.vegavpn.core.database.SettingsRepository
 import com.vegavpn.core.database.VegaRepositories
 import com.vegavpn.core.designsystem.LocalVegaColors
+import com.vegavpn.core.designsystem.LtrIsolated
+import com.vegavpn.core.designsystem.R as DsR
 import com.vegavpn.core.designsystem.TitaniumCard
 import com.vegavpn.core.designsystem.VegaColors
+import com.vegavpn.core.designsystem.VegaIcons
+import com.vegavpn.core.designsystem.VegaPrimaryButton
+import com.vegavpn.core.designsystem.VegaSecondaryButton
+import com.vegavpn.core.designsystem.VegaStateBanner
+import com.vegavpn.core.designsystem.VegaTokens
 import com.vegavpn.core.model.AppLanguage
 import com.vegavpn.core.model.SplitTunnelMode
 import com.vegavpn.core.model.ThemeMode
@@ -61,6 +70,14 @@ import kotlinx.coroutines.withContext
 import java.nio.charset.StandardCharsets
 import javax.inject.Inject
 
+sealed interface BackupUiStatus {
+    data object ShortPassphrase : BackupUiStatus
+    data object Saved : BackupUiStatus
+    data class Restored(val count: Int) : BackupUiStatus
+    data class ExportFailed(val reason: String) : BackupUiStatus
+    data class RestoreFailed(val reason: String) : BackupUiStatus
+}
+
 @HiltViewModel
 class SettingsViewModel @Inject constructor(
     private val settingsRepo: SettingsRepository,
@@ -69,8 +86,8 @@ class SettingsViewModel @Inject constructor(
     val settings: StateFlow<UserSettings> = settingsRepo.settingsFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), UserSettings())
 
-    private val _backupStatus = MutableStateFlow<String?>(null)
-    val backupStatus: StateFlow<String?> = _backupStatus.asStateFlow()
+    private val _backupStatus = MutableStateFlow<BackupUiStatus?>(null)
+    val backupStatus: StateFlow<BackupUiStatus?> = _backupStatus.asStateFlow()
 
     fun update(transform: (UserSettings) -> UserSettings) {
         viewModelScope.launch { settingsRepo.update(transform) }
@@ -83,9 +100,9 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
-    fun exportBackup(context: android.content.Context, uri: Uri, passphrase: String) {
+    fun exportBackup(context: Context, uri: Uri, passphrase: String) {
         if (passphrase.length < 8) {
-            _backupStatus.value = "Passphrase must be at least 8 characters"
+            _backupStatus.value = BackupUiStatus.ShortPassphrase
             return
         }
         viewModelScope.launch {
@@ -97,25 +114,26 @@ class SettingsViewModel @Inject constructor(
                 }
             }
             _backupStatus.value = res.fold(
-                onSuccess = { "Encrypted backup (.vegabak) saved" },
-                onFailure = { "Export failed: ${it.message}" },
+                onSuccess = { BackupUiStatus.Saved },
+                onFailure = { BackupUiStatus.ExportFailed(it.message.orEmpty()) },
             )
         }
     }
 
-    fun restoreBackup(context: android.content.Context, uri: Uri, passphrase: String) {
+    fun restoreBackup(context: Context, uri: Uri, passphrase: String) {
         viewModelScope.launch {
+            val readError = context.getString(DsR.string.settings_backup_read_error)
             val res = withContext(Dispatchers.IO) {
                 runCatching {
                     val enc = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
-                        ?: throw IllegalStateException("Unable to read backup file")
+                        ?: throw IllegalStateException(readError)
                     val plain = VegaBackupCrypto.decryptBackup(enc, passphrase.toCharArray())
                     repos.restorePlainSnapshotJson(String(plain, StandardCharsets.UTF_8))
                 }
             }
             _backupStatus.value = res.fold(
-                onSuccess = { count -> "Restored $count servers from encrypted backup" },
-                onFailure = { "Restore failed: ${it.message}" },
+                onSuccess = { count -> BackupUiStatus.Restored(count) },
+                onFailure = { BackupUiStatus.RestoreFailed(it.message.orEmpty()) },
             )
         }
     }
@@ -139,18 +157,22 @@ fun SettingsScreen(viewModel: SettingsViewModel = hiltViewModel()) {
         if (uri != null) viewModel.restoreBackup(context, uri, passphrase)
     }
 
-    Column(
+    androidx.compose.foundation.layout.Column(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+            .padding(horizontal = VegaTokens.SpaceLg, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(VegaTokens.SpaceMd),
     ) {
-        Text("Settings", style = MaterialTheme.typography.headlineMedium)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(VegaIcons.Settings, null, tint = VegaColors.EmeraldPulse, modifier = Modifier.size(26.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(stringResource(DsR.string.settings_title), style = MaterialTheme.typography.headlineMedium)
+        }
 
         // Language & Theme
         TitaniumCard(modifier = Modifier.fillMaxWidth()) {
-            Text("Language & Appearance", style = MaterialTheme.typography.titleMedium)
+            Text(stringResource(DsR.string.settings_lang_theme), style = MaterialTheme.typography.titleMedium)
             Spacer(Modifier.height(6.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 AppLanguage.entries.forEach { lang ->
@@ -164,128 +186,167 @@ fun SettingsScreen(viewModel: SettingsViewModel = hiltViewModel()) {
             Spacer(Modifier.height(6.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 ThemeMode.entries.forEach { mode ->
+                    val labelRes = when (mode) {
+                        ThemeMode.DARK -> DsR.string.settings_theme_dark
+                        ThemeMode.LIGHT -> DsR.string.settings_theme_light
+                        ThemeMode.SYSTEM -> DsR.string.settings_theme_system
+                    }
                     FilterChip(
                         selected = settings.themeMode == mode,
                         onClick = { viewModel.update { it.copy(themeMode = mode) } },
-                        label = { Text(mode.name.lowercase().replaceFirstChar(Char::uppercase)) },
+                        label = { Text(stringResource(labelRes)) },
                     )
                 }
             }
-            ToggleRow("Reduced Motion Fallback", settings.reducedMotionOverride) { v ->
+            ToggleRow(stringResource(DsR.string.settings_reduced_motion), settings.reducedMotionOverride) { v ->
                 viewModel.update { it.copy(reducedMotionOverride = v) }
             }
         }
 
         // Security & Routing
         TitaniumCard(modifier = Modifier.fillMaxWidth()) {
-            Text("Security & Network", style = MaterialTheme.typography.titleMedium)
-            ToggleRow("Kill Switch (blackhole during failover)", settings.killSwitchEnabled) { v ->
+            Text(stringResource(DsR.string.settings_security), style = MaterialTheme.typography.titleMedium)
+            ToggleRow(stringResource(DsR.string.settings_kill_switch), settings.killSwitchEnabled) { v ->
                 viewModel.update { it.copy(killSwitchEnabled = v) }
             }
-            ToggleRow("Block IPv6 on IPv4-only tunnels", settings.blockIpv6OnIpv4Only) { v ->
+            ToggleRow(stringResource(DsR.string.settings_block_ipv6), settings.blockIpv6OnIpv4Only) { v ->
                 viewModel.update { it.copy(blockIpv6OnIpv4Only = v) }
             }
-            ToggleRow("Bypass LAN / Local Subnets", settings.bypassLan) { v ->
+            ToggleRow(stringResource(DsR.string.settings_bypass_lan), settings.bypassLan) { v ->
                 viewModel.update { it.copy(bypassLan = v) }
             }
-            ToggleRow("Auto-reconnect on drop", settings.autoReconnectEnabled) { v ->
+            ToggleRow(stringResource(DsR.string.settings_auto_reconnect), settings.autoReconnectEnabled) { v ->
                 viewModel.update { it.copy(autoReconnectEnabled = v) }
             }
-            ToggleRow("Connect on Boot (opt-in)", settings.connectOnBoot) { v ->
+            ToggleRow(stringResource(DsR.string.settings_connect_boot), settings.connectOnBoot) { v ->
                 viewModel.update { it.copy(connectOnBoot = v) }
             }
-            Spacer(Modifier.height(6.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = {
-                    runCatching { context.startActivity(Intent(Settings.ACTION_VPN_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-                }) { Text("Always-On / Lockdown") }
-                OutlinedButton(onClick = {
-                    runCatching {
-                        context.startActivity(
-                            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null))
-                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-                        )
-                    }
-                }) { Text("Battery Guide") }
+            Spacer(Modifier.height(8.dp))
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                VegaSecondaryButton(
+                    text = stringResource(DsR.string.settings_always_on),
+                    icon = VegaIcons.Lock,
+                    onClick = {
+                        runCatching { context.startActivity(Intent(Settings.ACTION_VPN_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                    },
+                    modifier = Modifier.weight(1f),
+                )
+                VegaSecondaryButton(
+                    text = stringResource(DsR.string.settings_battery_guide),
+                    icon = VegaIcons.Zap,
+                    onClick = {
+                        runCatching {
+                            context.startActivity(
+                                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null))
+                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                            )
+                        }
+                    },
+                    modifier = Modifier.weight(1f),
+                )
             }
         }
 
         // DNS & Split Tunnel
         TitaniumCard(modifier = Modifier.fillMaxWidth()) {
-            Text("DNS & Per-App Split Tunnel", style = MaterialTheme.typography.titleMedium)
+            Text(stringResource(DsR.string.settings_dns_split), style = MaterialTheme.typography.titleMedium)
             Spacer(Modifier.height(6.dp))
-            OutlinedTextField(
-                value = primaryDnsText,
-                onValueChange = { primaryDnsText = it; viewModel.update { s -> s.copy(primaryDns = it.trim()) } },
-                label = { Text("Primary DNS") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            ToggleRow("Prefer DNS-over-HTTPS (DoH)", settings.preferDoh) { v ->
+            LtrIsolated {
+                OutlinedTextField(
+                    value = primaryDnsText,
+                    onValueChange = { primaryDnsText = it; viewModel.update { s -> s.copy(primaryDns = it.trim()) } },
+                    label = { Text(stringResource(DsR.string.settings_primary_dns)) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            ToggleRow(stringResource(DsR.string.settings_prefer_doh), settings.preferDoh) { v ->
                 viewModel.update { it.copy(preferDoh = v) }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
                 SplitTunnelMode.entries.forEach { m ->
+                    val labelRes = when (m) {
+                        SplitTunnelMode.DISABLED -> DsR.string.settings_split_disabled
+                        SplitTunnelMode.ALLOWLIST -> DsR.string.settings_split_allowlist
+                        SplitTunnelMode.DENYLIST -> DsR.string.settings_split_denylist
+                    }
                     FilterChip(
                         selected = settings.splitTunnelMode == m,
                         onClick = { viewModel.update { it.copy(splitTunnelMode = m) } },
-                        label = { Text(m.name.replace('_', ' ')) },
+                        label = { Text(stringResource(labelRes)) },
                     )
                 }
             }
             if (settings.splitTunnelMode != SplitTunnelMode.DISABLED) {
-                OutlinedTextField(
-                    value = splitPkgText,
-                    onValueChange = {
-                        splitPkgText = it
-                        val pkgs = it.lineSequence().map(String::trim).filter(String::isNotEmpty).toSet()
-                        viewModel.update { s -> s.copy(splitTunnelPackages = pkgs) }
-                    },
-                    label = { Text("Package IDs (one per line)") },
-                    minLines = 2,
-                    maxLines = 5,
-                    modifier = Modifier.fillMaxWidth(),
-                )
+                Spacer(Modifier.height(6.dp))
+                LtrIsolated {
+                    OutlinedTextField(
+                        value = splitPkgText,
+                        onValueChange = {
+                            splitPkgText = it
+                            val pkgs = it.lineSequence().map(String::trim).filter(String::isNotEmpty).toSet()
+                            viewModel.update { s -> s.copy(splitTunnelPackages = pkgs) }
+                        },
+                        label = { Text(stringResource(DsR.string.settings_packages_hint)) },
+                        minLines = 2,
+                        maxLines = 5,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
             }
         }
 
         // Encrypted Backup (.vegabak)
         TitaniumCard(modifier = Modifier.fillMaxWidth()) {
-            Text("Encrypted Backup (.vegabak)", style = MaterialTheme.typography.titleMedium)
+            Text(stringResource(DsR.string.settings_backup_title), style = MaterialTheme.typography.titleMedium)
             Spacer(Modifier.height(6.dp))
             OutlinedTextField(
                 value = passphrase,
                 onValueChange = { passphrase = it },
-                label = { Text("Passphrase (min 8 chars)") },
+                label = { Text(stringResource(DsR.string.settings_passphrase_hint)) },
                 visualTransformation = PasswordVisualTransformation(),
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
             )
-            Spacer(Modifier.height(8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(
+            Spacer(Modifier.height(10.dp))
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                VegaPrimaryButton(
+                    text = stringResource(DsR.string.action_export),
+                    icon = VegaIcons.Archive,
                     onClick = { exportLauncher.launch("vega-backup.vegabak") },
                     enabled = passphrase.length >= 8,
-                    colors = ButtonDefaults.buttonColors(containerColor = VegaColors.EmeraldPulse),
-                ) { Text("Export") }
-                OutlinedButton(
+                    modifier = Modifier.weight(1f),
+                )
+                VegaSecondaryButton(
+                    text = stringResource(DsR.string.action_restore),
+                    icon = VegaIcons.Upload,
                     onClick = { importLauncher.launch(arrayOf("*/*")) },
                     enabled = passphrase.length >= 8,
-                ) { Text("Restore") }
+                    modifier = Modifier.weight(1f),
+                )
             }
-            backupStatus?.let {
-                Spacer(Modifier.height(6.dp))
-                Text(it, style = MaterialTheme.typography.labelSmall, color = VegaColors.EmeraldGlow)
+            backupStatus?.let { status ->
+                Spacer(Modifier.height(8.dp))
+                val (msg, isError) = when (status) {
+                    BackupUiStatus.ShortPassphrase -> stringResource(DsR.string.settings_backup_short_pass) to true
+                    BackupUiStatus.Saved -> stringResource(DsR.string.settings_backup_saved) to false
+                    is BackupUiStatus.Restored -> stringResource(DsR.string.settings_backup_restored, status.count) to false
+                    is BackupUiStatus.ExportFailed -> stringResource(DsR.string.settings_backup_export_failed, status.reason) to true
+                    is BackupUiStatus.RestoreFailed -> stringResource(DsR.string.settings_backup_restore_failed, status.reason) to true
+                }
+                VegaStateBanner(message = msg, isError = isError)
             }
         }
 
         // About & Privacy
         TitaniumCard(modifier = Modifier.fillMaxWidth()) {
-            Text("About & Zero-Telemetry Privacy", style = MaterialTheme.typography.titleMedium)
+            Text(stringResource(DsR.string.settings_about_title), style = MaterialTheme.typography.titleMedium)
+            Spacer(Modifier.height(4.dp))
             Text(
-                "VEGA VPN · GNU GPL v3.0 or later (GPL-3.0-or-later).\n" +
-                    "Zero ads · Zero analytics · Zero tracking SDKs · Zero Firebase · Zero mandatory cloud accounts. " +
-                    "All configurations, credentials, and logs remain strictly local on your device.",
+                stringResource(DsR.string.settings_about_body),
                 style = MaterialTheme.typography.bodyMedium,
                 color = LocalVegaColors.current.textMuted,
             )
