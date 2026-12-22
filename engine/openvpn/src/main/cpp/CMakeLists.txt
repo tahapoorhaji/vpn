@@ -14,9 +14,11 @@ set(MBEDTLS_DIR ${TP_DIR}/mbedtls)
 set(LZ4_DIR ${TP_DIR}/lz4)
 set(ASIO_DIR ${TP_DIR}/asio/asio/include)
 
-# Build Mbed TLS 3.6.x static libs
+# Build Mbed TLS 3.6.x static libs (bundled framework submodule required)
 set(ENABLE_TESTING OFF CACHE BOOL "" FORCE)
 set(ENABLE_PROGRAMS OFF CACHE BOOL "" FORCE)
+set(USE_SHARED_MBEDTLS_LIBRARY OFF CACHE BOOL "" FORCE)
+set(DISABLE_PACKAGE_CONFIG_AND_INSTALL ON CACHE BOOL "" FORCE)
 add_subdirectory(${MBEDTLS_DIR} ${CMAKE_CURRENT_BINARY_DIR}/mbedtls EXCLUDE_FROM_ALL)
 
 # Build LZ4 static library

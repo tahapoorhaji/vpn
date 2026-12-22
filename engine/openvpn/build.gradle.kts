@@ -3,8 +3,11 @@ plugins {
     alias(libs.plugins.kotlin.android)
 }
 
-val enableNativeOpenVpn = file("src/main/cpp/third_party/openvpn3/CMakeLists.txt").exists() ||
-    file("src/main/cpp/third_party/openvpn3/client/ovpncli.cpp").exists()
+val hasPrebuiltOpenVpnSo = file("src/main/jniLibs/arm64-v8a/libvega_openvpn3.so").exists()
+val enableNativeOpenVpn = !hasPrebuiltOpenVpnSo &&
+    file("src/main/cpp/third_party/openvpn3/client/ovpncli.cpp").exists() &&
+    file("src/main/cpp/third_party/mbedtls/CMakeLists.txt").exists() &&
+    file("src/main/cpp/third_party/mbedtls/framework/CMakeLists.txt").exists()
 
 android {
     namespace = "com.vegavpn.engine.openvpn"

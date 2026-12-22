@@ -30,9 +30,11 @@ import java.net.Socket
 
 /**
  * Primary proxy & modern TUN engine wrapping SagerNet/sing-box v1.14.10 (`libbox.aar`).
- * Uses reflection only against `io.nekohasekai.libbox.*` so the Kotlin module cleanly
- * reports `ENGINE_UNAVAILABLE` if `libbox.aar` has not yet been compiled onto the classpath,
- * while binding directly to the real `BoxService` + `PlatformInterface` when packaged.
+ * Aligned directly with the v1.14.10 `CommandServer` + `CommandServerHandler` +
+ * `PlatformInterface` + `SetupOptions` + `OverrideOptions` API (`BoxService` was removed
+ * in v1.14.10). Uses reflection only against `io.nekohasekai.libbox.*` so the Kotlin
+ * module builds cleanly even when `libbox.aar` is not staged locally, while binding
+ * directly to the real `CommandServer` runtime when packaged.
  * ZERO fake connections.
  */
 class SingBoxEngine : VpnEngine {
@@ -68,7 +70,7 @@ class SingBoxEngine : VpnEngine {
     private val _statsFlow = MutableStateFlow(TrafficSnapshot.EMPTY)
     override val statsFlow: StateFlow<TrafficSnapshot> = _statsFlow.asStateFlow()
 
-    @Volatile private var boxServiceInstance: Any? = null
+    @Volatile private var commandServerInstance: Any? = null
     @Volatile private var initialized = false
 
     fun isNativeLibraryPackaged(): Boolean =
@@ -78,7 +80,7 @@ class SingBoxEngine : VpnEngine {
         if (initialized) return@withContext Result.success(Unit)
         if (!isNativeLibraryPackaged()) {
             return@withContext Result.failure(
-                IllegalStateException("sing-box native library (libbox.aar) is not packaged in this build. Run scripts/build_native_engines.ps1 to compile libbox.aar with GoMobile."),
+                IllegalStateException("sing-box native library (libbox.aar) is not packaged in this build."),
             )
         }
         runCatching {
@@ -88,11 +90,13 @@ class SingBoxEngine : VpnEngine {
             setupOptsClass.getMethod("setBasePath", String::class.java).invoke(opts, context.workingDir.absolutePath)
             setupOptsClass.getMethod("setWorkingPath", String::class.java).invoke(opts, context.workingDir.absolutePath)
             setupOptsClass.getMethod("setTempPath", String::class.java).invoke(opts, context.cacheDir.absolutePath)
-            libbox.getMethod("setup", setupOptsClass).invoke(null, opts)
-            // Apply Go runtime memory ceiling for low-RAM devices
+            runCatching { setupOptsClass.getMethod("setFixAndroidStack", Boolean::class.javaPrimitiveType).invoke(opts, true) }
+            // v1.14.10 replaces setMemoryLimit(bool) with OOM killer memory limit on SetupOptions.
             if (context.isLowRamDevice) {
-                runCatching { libbox.getMethod("setMemoryLimit", Boolean::class.javaPrimitiveType).invoke(null, true) }
+                runCatching { setupOptsClass.getMethod("setOomKillerEnabled", Boolean::class.javaPrimitiveType).invoke(opts, true) }
+                runCatching { setupOptsClass.getMethod("setOomMemoryLimit", Long::class.javaPrimitiveType).invoke(opts, 64L * 1024L * 1024L) }
             }
+            libbox.getMethod("setup", setupOptsClass).invoke(null, opts)
             initialized = true
         }
     }
@@ -161,8 +165,30 @@ class SingBoxEngine : VpnEngine {
         }
 
         runCatching {
+            val handlerClass = Class.forName("io.nekohasekai.libbox.CommandServerHandler")
             val platformInterfaceClass = Class.forName("io.nekohasekai.libbox.PlatformInterface")
-            val proxy = Proxy.newProxyInstance(
+            val overrideOptsClass = Class.forName("io.nekohasekai.libbox.OverrideOptions")
+
+            val handlerProxy = Proxy.newProxyInstance(
+                handlerClass.classLoader,
+                arrayOf(handlerClass),
+            ) { _, method, _ ->
+                when (method.name) {
+                    "serviceStop" -> {
+                        _statusFlow.value = EngineRuntimeStatus(id, EngineRuntimeStatus.Phase.STOPPED)
+                        null
+                    }
+                    "serviceReload" -> null
+                    "getSystemProxyStatus" -> null
+                    "setSystemProxyEnabled" -> null
+                    "triggerNativeCrash" -> null
+                    "writeDebugMessage" -> null
+                    "connectSSHAgent" -> -1
+                    else -> defaultReturn(method.returnType)
+                }
+            }
+
+            val platformProxy = Proxy.newProxyInstance(
                 platformInterfaceClass.classLoader,
                 arrayOf(platformInterfaceClass),
             ) { _, method, args ->
@@ -187,25 +213,26 @@ class SingBoxEngine : VpnEngine {
                         pfd.detachFd()
                     }
                     "usePlatformAutoDetectInterfaceControl" -> true
-                    "useProcFS" -> false
-                    "clearDNSCache" -> null
-                    "sendNotification" -> null
-                    "localDNSTransport" -> null
-                    else -> {
-                        when (method.returnType) {
-                            Boolean::class.javaPrimitiveType -> false
-                            Int::class.javaPrimitiveType -> 0
-                            Long::class.javaPrimitiveType -> 0L
-                            else -> null
-                        }
-                    }
+                    "underNetworkExtension", "underAppStore", "includeAllNetworks", "usePlatformShell", "usePlatformBridge" -> false
+                    "tailscaleHostname", "readSystemSSHHostKey", "lookupSFTPServer" -> ""
+                    "localDNSTransport", "findConnectionOwner", "getInterfaces", "readWIFIState", "openShellSession", "lookupUser", "createBridge" -> null
+                    "clearDNSCache", "sendNotification", "cancelNotification", "startDefaultInterfaceMonitor", "closeDefaultInterfaceMonitor", "startNeighborMonitor", "closeNeighborMonitor", "registerMyInterface", "checkPlatformShell" -> null
+                    else -> defaultReturn(method.returnType)
                 }
             }
+
             val libbox = Class.forName("io.nekohasekai.libbox.Libbox")
-            val newService = libbox.getMethod("newService", String::class.java, platformInterfaceClass)
-            val service = newService.invoke(null, configJson, proxy)
-            service.javaClass.getMethod("start").invoke(service)
-            boxServiceInstance = service
+            val newServer = libbox.getMethod("newCommandServer", handlerClass, platformInterfaceClass)
+            val commandServer = newServer.invoke(null, handlerProxy, platformProxy)
+            commandServer.javaClass.getMethod("start").invoke(commandServer)
+
+            val overrideOpts = overrideOptsClass.getDeclaredConstructor().newInstance()
+            runCatching { overrideOptsClass.getMethod("setAutoRedirect", Boolean::class.javaPrimitiveType).invoke(overrideOpts, false) }
+            commandServer.javaClass
+                .getMethod("startOrReloadService", String::class.java, overrideOptsClass)
+                .invoke(commandServer, configJson, overrideOpts)
+
+            commandServerInstance = commandServer
             _statusFlow.value = EngineRuntimeStatus(id, EngineRuntimeStatus.Phase.CONNECTED, "sing-box active")
             ActiveSessionHandle(
                 sessionId = request.sessionId,
@@ -214,15 +241,17 @@ class SingBoxEngine : VpnEngine {
                 hasIpv6 = !request.settings.blockIpv6OnIpv4Only,
             )
         }.onFailure { err ->
+            stopConnection()
             _statusFlow.value = EngineRuntimeStatus(id, EngineRuntimeStatus.Phase.ERROR, error = VegaError(ErrorCode.TUN_CREATE_FAILED, err.cause?.message ?: err.message ?: "sing-box start failed", engineId = id))
         }
     }
 
     override suspend fun stopConnection(): Result<Unit> = withContext(Dispatchers.IO) {
-        val svc = boxServiceInstance
-        boxServiceInstance = null
-        if (svc != null) {
-            runCatching { svc.javaClass.getMethod("close").invoke(svc) }
+        val srv = commandServerInstance
+        commandServerInstance = null
+        if (srv != null) {
+            runCatching { srv.javaClass.getMethod("closeService").invoke(srv) }
+            runCatching { srv.javaClass.getMethod("close").invoke(srv) }
         }
         _statsFlow.value = TrafficSnapshot.EMPTY
         _statusFlow.value = EngineRuntimeStatus(id, EngineRuntimeStatus.Phase.STOPPED)
@@ -231,5 +260,13 @@ class SingBoxEngine : VpnEngine {
 
     override suspend fun dispose() {
         stopConnection()
+    }
+
+    private fun defaultReturn(returnType: Class<*>): Any? = when (returnType) {
+        Boolean::class.javaPrimitiveType -> false
+        Int::class.javaPrimitiveType -> 0
+        Long::class.javaPrimitiveType -> 0L
+        String::class.java -> ""
+        else -> null
     }
 }

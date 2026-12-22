@@ -19,156 +19,256 @@ env:
 
 jobs:
   # =========================================================================
-  # Job 1: Compile all native engines (cached by VERSIONS.toml + patches/**)
+  # Job 1a: AmneziaWG + Unified WireGuard (libawg-go.so)
   # =========================================================================
-  build-native-engines:
+  build-amneziawg:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 20
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Setup Go ${{ env.GO_VERSION }}
-        uses: actions/setup-go@v5
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
         with:
           go-version: ${{ env.GO_VERSION }}
           cache: false
-
-      - name: Setup Java 17
-        uses: actions/setup-java@v5
-        with:
-          distribution: temurin
-          java-version: "17"
-
-      - name: Install Android SDK 36, NDK 28.2, CMake 3.31.6
+      - name: Setup Android NDK
         run: |
           set -euo pipefail
           SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
           echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
-          echo "Using Android SDK at: $SDK"
           yes | "$SDK/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$SDK" --licenses > /dev/null || true
-          "$SDK/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$SDK" \
-            "platforms;android-36" \
-            "build-tools;36.0.0" \
-            "ndk;${{ env.ANDROID_NDK_VERSION }}" \
-            "cmake;${{ env.ANDROID_CMAKE_VERSION }}"
-          test -d "$SDK/ndk/${{ env.ANDROID_NDK_VERSION }}/toolchains/llvm/prebuilt/linux-x86_64/bin"
-
-      - name: Cache compiled native binaries
-        id: native-cache
+          "$SDK/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$SDK" "ndk;${{ env.ANDROID_NDK_VERSION }}"
+      - name: Cache libawg-go.so
+        id: cache-awg
         uses: actions/cache@v4
         with:
+          path: engine/amneziawg/src/main/jniLibs
+          key: vega-awg-v3.1.20260814-ndk28.2-${{ hashFiles('third_party/patches/amneziawg/**') }}
+      - name: Build libawg-go.so & audit license
+        if: steps.cache-awg.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          CLANG_BIN="$SDK/ndk/${{ env.ANDROID_NDK_VERSION }}/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          SRC_DIR="$RUNNER_TEMP/amneziawg-go"
+          git clone --depth 1 --branch v3.1.20260814 --single-branch https://github.com/amnezia-vpn/amneziawg-go.git "$SRC_DIR"
+          mkdir -p "$SRC_DIR/vega_awg_jni" reports
+          cp third_party/patches/amneziawg/awg_jni.go third_party/patches/amneziawg/awg_jni_exports.c "$SRC_DIR/vega_awg_jni/"
+          LDFLAGS="-s -w -buildid= -linkmode=external -extldflags=-Wl,-z,max-page-size=16384,-z,common-page-size=16384"
+          (
+            cd "$SRC_DIR"
+            for spec in "arm64-v8a:arm64::aarch64-linux-android26-clang" "armeabi-v7a:arm:7:armv7a-linux-androideabi26-clang" "x86_64:amd64::x86_64-linux-android26-clang"; do
+              IFS=: read -r ABI GOARCH GOARM CC_NAME <<< "$spec"
+              CC="$CLANG_BIN/$CC_NAME"
+              test -x "$CC"
+              OUT="$GITHUB_WORKSPACE/engine/amneziawg/src/main/jniLibs/$ABI/libawg-go.so"
+              mkdir -p "$(dirname "$OUT")"
+              GOOS=android GOARCH="$GOARCH" GOARM="$GOARM" CGO_ENABLED=1 CC="$CC" \
+                CGO_LDFLAGS="-Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384 -llog" \
+                go build -buildmode=c-shared -trimpath -ldflags="$LDFLAGS" -o "$OUT" ./vega_awg_jni
+              rm -f "${OUT%.so}.h"
+            done
+          )
+      - name: Verify 16 KB alignment & collect license header
+        run: |
+          set -euo pipefail
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          READELF="$SDK/ndk/${{ env.ANDROID_NDK_VERSION }}/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
+          mkdir -p reports
+          python3 scripts/verify_16kb_alignment.py $(find engine/amneziawg/src/main/jniLibs -name '*.so' | sort) | tee reports/align_amneziawg.txt
+          for so in $(find engine/amneziawg/src/main/jniLibs -name '*.so' | sort); do
+            echo "--- $so ---" >> reports/align_amneziawg.txt
+            "$READELF" -l "$so" | grep -E "LOAD|Align" | head -n 8 >> reports/align_amneziawg.txt
+          done
+          echo "--- amneziawg-go (v3.1.20260814): MIT ---" > reports/license_amneziawg.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vega-native-amneziawg
           path: |
-            engine/singbox/libs/libbox.aar
-            engine/xray/src/main/jniLibs
             engine/amneziawg/src/main/jniLibs
-            engine/arman/src/main/jniLibs
-            engine/openvpn/src/main/jniLibs
-          key: vega-native-${{ hashFiles('third_party/VERSIONS.toml', 'third_party/patches/**', '.github/workflows/vega-ci-build.yml') }}
+            reports/align_amneziawg.txt
+            reports/license_amneziawg.txt
+          retention-days: 7
 
-      - name: Build native engines & audit upstream licenses
-        if: steps.native-cache.outputs.cache-hit != 'true'
+  # =========================================================================
+  # Job 1b: Xray-core on-demand executable (libxray_bin.so)
+  # =========================================================================
+  build-xray:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: false
+      - name: Setup Android NDK
+        run: |
+          set -euo pipefail
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
+          yes | "$SDK/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$SDK" --licenses > /dev/null || true
+          "$SDK/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$SDK" "ndk;${{ env.ANDROID_NDK_VERSION }}"
+      - name: Cache libxray_bin.so
+        id: cache-xray
+        uses: actions/cache@v4
+        with:
+          path: engine/xray/src/main/jniLibs
+          key: vega-xray-v26.11.9-ndk28.2-extlink-16kb
+      - name: Build libxray_bin.so
+        if: steps.cache-xray.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          CLANG_BIN="$SDK/ndk/${{ env.ANDROID_NDK_VERSION }}/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          SRC_DIR="$RUNNER_TEMP/xray-core"
+          git clone --depth 1 --branch v26.11.9 --single-branch https://github.com/XTLS/Xray-core.git "$SRC_DIR"
+          LDFLAGS="-s -w -buildid= -checklinkname=0 -linkmode=external -extldflags=-Wl,-z,max-page-size=16384,-z,common-page-size=16384"
+          (
+            cd "$SRC_DIR"
+            for spec in "arm64-v8a:arm64::aarch64-linux-android26-clang" "armeabi-v7a:arm:7:armv7a-linux-androideabi26-clang" "x86_64:amd64::x86_64-linux-android26-clang"; do
+              IFS=: read -r ABI GOARCH GOARM CC_NAME <<< "$spec"
+              CC="$CLANG_BIN/$CC_NAME"
+              test -x "$CC"
+              OUT="$GITHUB_WORKSPACE/engine/xray/src/main/jniLibs/$ABI/libxray_bin.so"
+              mkdir -p "$(dirname "$OUT")"
+              GOOS=android GOARCH="$GOARCH" GOARM="$GOARM" CGO_ENABLED=1 CC="$CC" \
+                CGO_LDFLAGS="-Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384" \
+                go build -buildmode=pie -trimpath -ldflags="$LDFLAGS" -o "$OUT" ./main
+            done
+          )
+      - name: Verify 16 KB alignment & collect license header
+        run: |
+          set -euo pipefail
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          READELF="$SDK/ndk/${{ env.ANDROID_NDK_VERSION }}/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
+          mkdir -p reports
+          python3 scripts/verify_16kb_alignment.py $(find engine/xray/src/main/jniLibs -name '*.so' | sort) | tee reports/align_xray.txt
+          for so in $(find engine/xray/src/main/jniLibs -name '*.so' | sort); do
+            echo "--- $so ---" >> reports/align_xray.txt
+            "$READELF" -l "$so" | grep -E "LOAD|Align" | head -n 8 >> reports/align_xray.txt
+          done
+          echo "--- xray-core (v26.11.9): MPL-2.0 ---" > reports/license_xray.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vega-native-xray
+          path: |
+            engine/xray/src/main/jniLibs
+            reports/align_xray.txt
+            reports/license_xray.txt
+          retention-days: 7
+
+  # =========================================================================
+  # Job 1c: Arman VPN Go core headless executable (libarman_bin.so)
+  # =========================================================================
+  build-arman:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: false
+      - name: Setup Android NDK
+        run: |
+          set -euo pipefail
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
+          yes | "$SDK/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$SDK" --licenses > /dev/null || true
+          "$SDK/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$SDK" "ndk;${{ env.ANDROID_NDK_VERSION }}"
+      - name: Cache libarman_bin.so
+        id: cache-arman
+        uses: actions/cache@v4
+        with:
+          path: engine/arman/src/main/jniLibs
+          key: vega-arman-v1.0.24-ndk28.2-${{ hashFiles('third_party/patches/arman/**') }}
+      - name: Build libarman_bin.so (headless, zero fyne.io/systray)
+        if: steps.cache-arman.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          CLANG_BIN="$SDK/ndk/${{ env.ANDROID_NDK_VERSION }}/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          SRC_DIR="$RUNNER_TEMP/arman-vpn-client"
+          git clone --depth 1 --branch v1.0.24 --single-branch https://github.com/armanlife/arman-vpn-client.git "$SRC_DIR"
+          mkdir -p "$SRC_DIR/core/cmd/vega-arman-headless" reports
+          cp third_party/patches/arman/vega_arman_main.go "$SRC_DIR/core/cmd/vega-arman-headless/main.go"
+          LDFLAGS="-s -w -buildid= -checklinkname=0 -linkmode=external -extldflags=-Wl,-z,max-page-size=16384,-z,common-page-size=16384"
+          (
+            cd "$SRC_DIR/core"
+            for spec in "arm64-v8a:arm64::aarch64-linux-android26-clang" "armeabi-v7a:arm:7:armv7a-linux-androideabi26-clang" "x86_64:amd64::x86_64-linux-android26-clang"; do
+              IFS=: read -r ABI GOARCH GOARM CC_NAME <<< "$spec"
+              CC="$CLANG_BIN/$CC_NAME"
+              test -x "$CC"
+              OUT="$GITHUB_WORKSPACE/engine/arman/src/main/jniLibs/$ABI/libarman_bin.so"
+              mkdir -p "$(dirname "$OUT")"
+              GOOS=android GOARCH="$GOARCH" GOARM="$GOARM" CGO_ENABLED=1 CC="$CC" \
+                CGO_LDFLAGS="-Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384" \
+                go build -buildmode=pie -trimpath -ldflags="$LDFLAGS" -o "$OUT" ./cmd/vega-arman-headless
+            done
+          )
+          head -n 8 "$SRC_DIR/LICENSE" "$SRC_DIR/COPYING" 2>/dev/null | head -n 12 > reports/license_arman.txt || echo "--- arman-vpn-client (v1.0.24): see upstream LICENSE ---" > reports/license_arman.txt
+      - name: Verify 16 KB alignment
+        run: |
+          set -euo pipefail
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          READELF="$SDK/ndk/${{ env.ANDROID_NDK_VERSION }}/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
+          mkdir -p reports
+          python3 scripts/verify_16kb_alignment.py $(find engine/arman/src/main/jniLibs -name '*.so' | sort) | tee reports/align_arman.txt
+          for so in $(find engine/arman/src/main/jniLibs -name '*.so' | sort); do
+            echo "--- $so ---" >> reports/align_arman.txt
+            "$READELF" -l "$so" | grep -E "LOAD|Align" | head -n 8 >> reports/align_arman.txt
+          done
+          test -f reports/license_arman.txt || echo "--- arman-vpn-client (v1.0.24): cached ---" > reports/license_arman.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vega-native-arman
+          path: |
+            engine/arman/src/main/jniLibs
+            reports/align_arman.txt
+            reports/license_arman.txt
+          retention-days: 7
+
+  # =========================================================================
+  # Job 1d: sing-box v1.14.10 (libbox.aar via gomobile)
+  # =========================================================================
+  build-singbox:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Setup Android SDK 36 & NDK 28.2
+        run: |
+          set -euo pipefail
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
+          yes | "$SDK/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$SDK" --licenses > /dev/null || true
+          "$SDK/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$SDK" "platforms;android-36" "build-tools;36.0.0" "ndk;${{ env.ANDROID_NDK_VERSION }}"
+      - name: Cache libbox.aar
+        id: cache-singbox
+        uses: actions/cache@v4
+        with:
+          path: engine/singbox/libs/libbox.aar
+          key: vega-singbox-v1.14.10-ndk28.2-extlink-16kb
+      - name: Build sing-box libbox.aar
+        if: steps.cache-singbox.outputs.cache-hit != 'true'
         run: |
           set -euo pipefail
           SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
           NDK_DIR="$SDK/ndk/${{ env.ANDROID_NDK_VERSION }}"
-          CLANG_BIN="$NDK_DIR/toolchains/llvm/prebuilt/linux-x86_64/bin"
-          echo "SDK=$SDK"
-          echo "NDK_DIR=$NDK_DIR"
-          test -x "$CLANG_BIN/aarch64-linux-android26-clang"
-          test -x "$CLANG_BIN/armv7a-linux-androideabi26-clang"
-          test -x "$CLANG_BIN/x86_64-linux-android26-clang"
-          SRC_DIR="$RUNNER_TEMP/vega_tp_src"
-          mkdir -p "$SRC_DIR" reports
-
-          echo "=== VEGA UPSTREAM LICENSE SNAPSHOT ===" > reports/engine_licenses_audit.txt
-
-          clone_pinned() {
-            local name="$1" url="$2" tag="$3"
-            git clone --depth 1 --branch "$tag" --single-branch "$url" "$SRC_DIR/$name"
-            echo "--- $name ($tag) ---" >> reports/engine_licenses_audit.txt
-            head -n 5 "$SRC_DIR/$name/LICENSE" "$SRC_DIR/$name/LICENSE.md" "$SRC_DIR/$name/COPYING" 2>/dev/null | head -n 12 >> reports/engine_licenses_audit.txt || true
-          }
-
-          clone_pinned amneziawg-go https://github.com/amnezia-vpn/amneziawg-go.git v3.1.20260814
-          clone_pinned xray-core https://github.com/XTLS/Xray-core.git v26.11.9
-          clone_pinned arman-vpn-client https://github.com/armanlife/arman-vpn-client.git v1.0.24
-          clone_pinned sing-box https://github.com/SagerNet/sing-box.git v1.14.10
-          clone_pinned openvpn3 https://github.com/OpenVPN/openvpn3.git release/3.11.8
-          clone_pinned mbedtls https://github.com/Mbed-TLS/mbedtls.git v3.6.8
-          clone_pinned lz4 https://github.com/lz4/lz4.git v1.11.1
-          clone_pinned asio https://github.com/chriskohlhoff/asio.git asio-1-34-2
-
-          # Verify OpenVPN 3 Issue #445 SPDX headers
-          echo "=== OpenVPN 3 Issue #445 Header Audit ===" >> reports/engine_licenses_audit.txt
-          grep -H "SPDX-License-Identifier" \
-            "$SRC_DIR/openvpn3/openvpn/crypto/tls_crypt_v2.hpp" \
-            "$SRC_DIR/openvpn3/openvpn/mbedtls/util/pem.hpp" >> reports/engine_licenses_audit.txt || true
-
-          build_go_abi() {
-            local abi="$1" goarch="$2" goarm="$3" cc="$4" out="$5" pkg="$6" ldflags="$7" mode="$8"
-            test -x "$cc" || { echo "ERROR: compiler not executable: $cc"; exit 1; }
-            mkdir -p "$(dirname "$out")"
-            local full_ldflags="$ldflags -linkmode=external -extldflags=-Wl,-z,max-page-size=16384,-z,common-page-size=16384"
-            if [ "$mode" = "c-shared" ]; then
-              GOOS=android GOARCH="$goarch" GOARM="$goarm" CGO_ENABLED=1 CC="$cc" \
-                CGO_LDFLAGS="-Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384 -llog" \
-                go build -buildmode=c-shared -trimpath -ldflags="$full_ldflags" -o "$out" "$pkg"
-              rm -f "${out%.so}.h"
-            else
-              GOOS=android GOARCH="$goarch" GOARM="$goarm" CGO_ENABLED=1 CC="$cc" \
-                CGO_LDFLAGS="-Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384" \
-                go build -buildmode=pie -trimpath -ldflags="$full_ldflags" -o "$out" "$pkg"
-            fi
-          }
-
-          # 1) Unified WireGuard + AmneziaWG (libawg-go.so)
-          echo ">>> Building libawg-go.so"
-          mkdir -p "$SRC_DIR/amneziawg-go/vega_awg_jni"
-          cp third_party/patches/amneziawg/awg_jni.go third_party/patches/amneziawg/awg_jni_exports.c "$SRC_DIR/amneziawg-go/vega_awg_jni/"
-          (
-            cd "$SRC_DIR/amneziawg-go"
-            build_go_abi arm64-v8a arm64 "" "$CLANG_BIN/aarch64-linux-android26-clang" \
-              "$GITHUB_WORKSPACE/engine/amneziawg/src/main/jniLibs/arm64-v8a/libawg-go.so" ./vega_awg_jni "-s -w -buildid=" c-shared
-            build_go_abi armeabi-v7a arm 7 "$CLANG_BIN/armv7a-linux-androideabi26-clang" \
-              "$GITHUB_WORKSPACE/engine/amneziawg/src/main/jniLibs/armeabi-v7a/libawg-go.so" ./vega_awg_jni "-s -w -buildid=" c-shared
-            build_go_abi x86_64 amd64 "" "$CLANG_BIN/x86_64-linux-android26-clang" \
-              "$GITHUB_WORKSPACE/engine/amneziawg/src/main/jniLibs/x86_64/libawg-go.so" ./vega_awg_jni "-s -w -buildid=" c-shared
-          )
-
-          # 2) Xray-core on-demand child executable (libxray_bin.so)
-          # -checklinkname=0 is required on Go 1.23+ because github.com/wlynxg/anet uses //go:linkname to net.zoneCache.
-          echo ">>> Building libxray_bin.so"
-          (
-            cd "$SRC_DIR/xray-core"
-            XRAY_LDFLAGS="-s -w -buildid= -checklinkname=0"
-            build_go_abi arm64-v8a arm64 "" "$CLANG_BIN/aarch64-linux-android26-clang" \
-              "$GITHUB_WORKSPACE/engine/xray/src/main/jniLibs/arm64-v8a/libxray_bin.so" ./main "$XRAY_LDFLAGS" pie
-            build_go_abi armeabi-v7a arm 7 "$CLANG_BIN/armv7a-linux-androideabi26-clang" \
-              "$GITHUB_WORKSPACE/engine/xray/src/main/jniLibs/armeabi-v7a/libxray_bin.so" ./main "$XRAY_LDFLAGS" pie
-            build_go_abi x86_64 amd64 "" "$CLANG_BIN/x86_64-linux-android26-clang" \
-              "$GITHUB_WORKSPACE/engine/xray/src/main/jniLibs/x86_64/libxray_bin.so" ./main "$XRAY_LDFLAGS" pie
-          )
-
-          # 3) Arman VPN Go core headless child executable (libarman_bin.so) — ZERO desktop fyne.io/systray dependency
-          echo ">>> Building libarman_bin.so (headless)"
-          mkdir -p "$SRC_DIR/arman-vpn-client/core/cmd/vega-arman-headless"
-          cp third_party/patches/arman/vega_arman_main.go "$SRC_DIR/arman-vpn-client/core/cmd/vega-arman-headless/main.go"
-          (
-            cd "$SRC_DIR/arman-vpn-client/core"
-            ARMAN_CMD="./cmd/vega-arman-headless"
-            ARMAN_LDFLAGS="-s -w -buildid= -checklinkname=0"
-            build_go_abi arm64-v8a arm64 "" "$CLANG_BIN/aarch64-linux-android26-clang" \
-              "$GITHUB_WORKSPACE/engine/arman/src/main/jniLibs/arm64-v8a/libarman_bin.so" "$ARMAN_CMD" "$ARMAN_LDFLAGS" pie
-            build_go_abi armeabi-v7a arm 7 "$CLANG_BIN/armv7a-linux-androideabi26-clang" \
-              "$GITHUB_WORKSPACE/engine/arman/src/main/jniLibs/armeabi-v7a/libarman_bin.so" "$ARMAN_CMD" "$ARMAN_LDFLAGS" pie
-            build_go_abi x86_64 amd64 "" "$CLANG_BIN/x86_64-linux-android26-clang" \
-              "$GITHUB_WORKSPACE/engine/arman/src/main/jniLibs/x86_64/libarman_bin.so" "$ARMAN_CMD" "$ARMAN_LDFLAGS" pie
-          )
-
-          # 4) sing-box (libbox.aar) via gomobile — exact tags/ldflags from cmd/internal/build_libbox & build_shared/flags.go
-          echo ">>> Building sing-box libbox.aar"
+          SRC_DIR="$RUNNER_TEMP/sing-box"
+          git clone --depth 1 --branch v1.14.10 --single-branch https://github.com/SagerNet/sing-box.git "$SRC_DIR"
           go install github.com/sagernet/gomobile/cmd/gomobile@v0.1.13
           go install github.com/sagernet/gomobile/cmd/gobind@v0.1.13
           export GOBIN="$(go env GOPATH)/bin"
@@ -181,7 +281,7 @@ jobs:
           export CGO_LDFLAGS="-Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384"
           mkdir -p "$GITHUB_WORKSPACE/engine/singbox/libs"
           (
-            cd "$SRC_DIR/sing-box"
+            cd "$SRC_DIR"
             gomobile init
             gomobile bind -v -target="android/arm64,android/arm,android/amd64" -androidapi 26 -trimpath -buildvcs=false \
               -javapkg=io.nekohasekai -libname=box \
@@ -189,19 +289,78 @@ jobs:
               -ldflags="-s -w -buildid= -checklinkname=0 -linkmode=external -X github.com/sagernet/sing-box/constant.Version=1.14.10 -X runtime.godebugDefault=multipathtcp=0,tlssha1=1 -extldflags=-Wl,-z,max-page-size=16384,-z,common-page-size=16384" \
               -o "$GITHUB_WORKSPACE/engine/singbox/libs/libbox.aar" ./experimental/libbox
           )
+      - name: Verify 16 KB alignment & collect license header
+        run: |
+          set -euo pipefail
+          mkdir -p reports
+          python3 scripts/verify_16kb_alignment.py engine/singbox/libs/libbox.aar engine/tunbridge/libs/hev-socks5-tunnel-2.21.0.aar | tee reports/align_singbox.txt
+          echo "--- sing-box (v1.14.10): GPL-3.0-or-later ---" > reports/license_singbox.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vega-native-singbox
+          path: |
+            engine/singbox/libs/libbox.aar
+            reports/align_singbox.txt
+            reports/license_singbox.txt
+          retention-days: 7
 
-          # 5) OpenVPN 3 Core (libvega_openvpn3.so) via NDK CMake (static STL: self-contained .so)
-          echo ">>> Building OpenVPN 3 Core (libvega_openvpn3.so)"
+  # =========================================================================
+  # Job 1e: OpenVPN 3 Core + Mbed TLS 3.6.8 (with framework submodule!) + LZ4 + Asio
+  # =========================================================================
+  build-openvpn3:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Setup Android NDK 28.2 & CMake 3.31.6
+        run: |
+          set -euo pipefail
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
+          yes | "$SDK/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$SDK" --licenses > /dev/null || true
+          "$SDK/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$SDK" \
+            "ndk;${{ env.ANDROID_NDK_VERSION }}" \
+            "cmake;${{ env.ANDROID_CMAKE_VERSION }}"
+      - name: Cache libvega_openvpn3.so
+        id: cache-ovpn3
+        uses: actions/cache@v4
+        with:
+          path: engine/openvpn/src/main/jniLibs
+          key: vega-ovpn3-3.11.8-mbedtls3.6.8-static-stl-${{ hashFiles('engine/openvpn/src/main/cpp/CMakeLists.txt', 'engine/openvpn/src/main/cpp/vega_openvpn3_jni.cpp') }}
+      - name: Build OpenVPN 3 Core (static STL, 16 KB aligned)
+        if: steps.cache-ovpn3.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          NDK_DIR="$SDK/ndk/${{ env.ANDROID_NDK_VERSION }}"
           CMAKE_BIN="$SDK/cmake/${{ env.ANDROID_CMAKE_VERSION }}/bin/cmake"
           NINJA_BIN="$SDK/cmake/${{ env.ANDROID_CMAKE_VERSION }}/bin/ninja"
           test -x "$CMAKE_BIN"
           test -x "$NINJA_BIN"
+
+          SRC_DIR="$RUNNER_TEMP/ovpn_tp_src"
+          mkdir -p "$SRC_DIR" reports
+          git clone --depth 1 --branch release/3.11.8 --single-branch https://github.com/OpenVPN/openvpn3.git "$SRC_DIR/openvpn3"
+          git clone --depth 1 --branch v3.6.8 --single-branch https://github.com/Mbed-TLS/mbedtls.git "$SRC_DIR/mbedtls"
+          # mbedtls v3.6.8 requires the bundled mbedtls-framework submodule for scripts/config.py
+          git -C "$SRC_DIR/mbedtls" submodule update --init --recursive --depth 1
+          git clone --depth 1 --branch v1.11.1 --single-branch https://github.com/lz4/lz4.git "$SRC_DIR/lz4"
+          git clone --depth 1 --branch asio-1-34-2 --single-branch https://github.com/chriskohlhoff/asio.git "$SRC_DIR/asio"
+
+          # Verify OpenVPN 3 Issue #445 SPDX headers
+          echo "=== OpenVPN 3 Issue #445 Header Audit ===" > reports/license_openvpn3.txt
+          grep -H "SPDX-License-Identifier" \
+            "$SRC_DIR/openvpn3/openvpn/crypto/tls_crypt_v2.hpp" \
+            "$SRC_DIR/openvpn3/openvpn/mbedtls/util/pem.hpp" >> reports/license_openvpn3.txt || true
+
           OVPN_TP="$GITHUB_WORKSPACE/engine/openvpn/src/main/cpp/third_party"
           mkdir -p "$OVPN_TP"
           ln -sfn "$SRC_DIR/openvpn3" "$OVPN_TP/openvpn3"
           ln -sfn "$SRC_DIR/mbedtls" "$OVPN_TP/mbedtls"
           ln -sfn "$SRC_DIR/lz4" "$OVPN_TP/lz4"
           ln -sfn "$SRC_DIR/asio" "$OVPN_TP/asio"
+
           for ABI in arm64-v8a armeabi-v7a x86_64; do
             BUILD_DIR="$RUNNER_TEMP/ovpn_build_$ABI"
             "$CMAKE_BIN" -S "$GITHUB_WORKSPACE/engine/openvpn/src/main/cpp" -B "$BUILD_DIR" -G Ninja \
@@ -212,48 +371,41 @@ jobs:
               -DANDROID_STL=c++_static \
               -DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON \
               -DCMAKE_SHARED_LINKER_FLAGS="-Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384" \
+              -DENABLE_TESTING=OFF \
+              -DENABLE_PROGRAMS=OFF \
+              -DUSE_SHARED_MBEDTLS_LIBRARY=OFF \
+              -DDISABLE_PACKAGE_CONFIG_AND_INSTALL=ON \
               -DCMAKE_BUILD_TYPE=Release
             "$CMAKE_BIN" --build "$BUILD_DIR" --target vega_openvpn3 -- -j"$(nproc)"
             mkdir -p "$GITHUB_WORKSPACE/engine/openvpn/src/main/jniLibs/$ABI"
             cp "$BUILD_DIR/libvega_openvpn3.so" "$GITHUB_WORKSPACE/engine/openvpn/src/main/jniLibs/$ABI/"
           done
-
-      - name: Verify mandatory 16 KB ELF page alignment on all native .so binaries
+      - name: Verify 16 KB alignment
         run: |
           set -euo pipefail
           SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
           READELF="$SDK/ndk/${{ env.ANDROID_NDK_VERSION }}/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
-          test -x "$READELF"
           mkdir -p reports
-          python3 scripts/verify_16kb_alignment.py \
-            engine/tunbridge/libs/hev-socks5-tunnel-2.21.0.aar \
-            engine/singbox/libs/libbox.aar \
-            $(find engine/*/src/main/jniLibs -name '*.so' | sort) | tee reports/native_16kb_alignment.txt
-          echo "=== llvm-readelf -l summary ===" >> reports/native_16kb_alignment.txt
-          for so in $(find engine/*/src/main/jniLibs -name '*.so' | sort); do
-            echo "--- $so ---" >> reports/native_16kb_alignment.txt
-            "$READELF" -l "$so" | grep -E "LOAD|Align" | head -n 8 >> reports/native_16kb_alignment.txt
+          python3 scripts/verify_16kb_alignment.py $(find engine/openvpn/src/main/jniLibs -name '*.so' | sort) | tee reports/align_openvpn3.txt
+          for so in $(find engine/openvpn/src/main/jniLibs -name '*.so' | sort); do
+            echo "--- $so ---" >> reports/align_openvpn3.txt
+            "$READELF" -l "$so" | grep -E "LOAD|Align" | head -n 8 >> reports/align_openvpn3.txt
           done
-
-      - name: Upload native build outputs
-        uses: actions/upload-artifact@v4
+          test -f reports/license_openvpn3.txt || echo "=== OpenVPN 3 (release/3.11.8): cached ===" > reports/license_openvpn3.txt
+      - uses: actions/upload-artifact@v4
         with:
-          name: vega-native-binaries
+          name: vega-native-openvpn3
           path: |
-            engine/singbox/libs/libbox.aar
-            engine/xray/src/main/jniLibs
-            engine/amneziawg/src/main/jniLibs
-            engine/arman/src/main/jniLibs
             engine/openvpn/src/main/jniLibs
-            reports/native_16kb_alignment.txt
-            reports/engine_licenses_audit.txt
+            reports/align_openvpn3.txt
+            reports/license_openvpn3.txt
           retention-days: 7
 
   # =========================================================================
-  # Job 2: Detekt, Unit Tests, Roborazzi (LTR + Persian RTL), Lint & Compose Metrics
+  # Job 2: Compile All Modules (--continue), Detekt, Unit Tests, Roborazzi, Lint
   # =========================================================================
   verify-quality-and-tests:
-    needs: build-native-engines
+    needs: [ build-amneziawg, build-xray, build-arman, build-singbox, build-openvpn3 ]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -266,10 +418,11 @@ jobs:
         with:
           cache-read-only: false
 
-      - name: Download native artifacts
+      - name: Download all native engine artifacts
         uses: actions/download-artifact@v4
         with:
-          name: vega-native-binaries
+          pattern: vega-native-*
+          merge-multiple: true
 
       - name: Install SDK 36
         run: |
@@ -283,8 +436,8 @@ jobs:
       - name: Run Detekt static analysis
         run: ./gradlew detekt --continue
 
-      - name: Run JVM unit tests across all modules
-        run: ./gradlew testDebugUnitTest --stacktrace
+      - name: Compile all 28 modules & run JVM unit tests (--continue shows all errors at once)
+        run: ./gradlew compileDebugKotlin compileDebugUnitTestKotlin compileDebugAndroidTestKotlin testDebugUnitTest --continue --stacktrace
 
       - name: Record or Verify Roborazzi visual snapshots (Dark/Light/Persian RTL)
         run: |
@@ -306,27 +459,31 @@ jobs:
           mkdir -p reports
           ./gradlew :app:exportLibraryDefinitions -PaboutLibraries.exportPath=reports/aboutlibraries.json || true
           python3 - <<'PY'
-          import json, os
+          import glob, json, os
           out = [
               "# VEGA VPN — Neutral License Audit Report (CI Generated)",
               "",
               "No final project license is unilaterally forced by CI. Review classifications below before public distribution:",
               "",
+              "## Upstream Native Engine Headers",
+              "```text",
           ]
-          if os.path.exists("reports/engine_licenses_audit.txt"):
-              out.append("## Upstream Native Engine Headers")
-              out.append("```text")
-              out.append(open("reports/engine_licenses_audit.txt", encoding="utf-8", errors="replace").read()[:6000])
-              out.append("```")
-          if os.path.exists("reports/aboutlibraries.json"):
-              data = json.load(open("reports/aboutlibraries.json", encoding="utf-8"))
+          for p in sorted(glob.glob("reports/license_*.txt")):
+              out.append(open(p, encoding="utf-8", errors="replace").read().strip())
+          out.append("```")
+          ab_path = "reports/aboutlibraries.json"
+          if not os.path.exists(ab_path):
+              found = glob.glob("app/build/**/aboutlibraries.json", recursive=True)
+              ab_path = found[0] if found else ab_path
+          if os.path.exists(ab_path):
+              data = json.load(open(ab_path, encoding="utf-8"))
               libs = data.get("libraries", [])
               buckets = {}
               for lib in libs:
                   lics = [l.get("spdxId") or l.get("name") or "Unknown" for l in lib.get("licenses", [])]
                   key = ", ".join(lics) if lics else "Unknown"
                   buckets.setdefault(key, []).append(lib.get("uniqueId", lib.get("name", "?")))
-              out.append(f"## Direct & Transitive JVM/Android Dependencies ({len(libs)} libraries)")
+              out.append(f"\n## Direct & Transitive JVM/Android Dependencies ({len(libs)} libraries)")
               out.append("| License | Count |")
               out.append("|---|---:|")
               for k, v in sorted(buckets.items(), key=lambda kv: -len(kv[1])):
@@ -351,7 +508,7 @@ jobs:
   # Job 3: Ubuntu KVM Android Emulator Integration Tests
   # =========================================================================
   emulator-integration-tests:
-    needs: build-native-engines
+    needs: [ build-amneziawg, build-xray, build-arman, build-singbox, build-openvpn3 ]
     runs-on: ubuntu-latest
     timeout-minutes: 35
     steps:
@@ -361,9 +518,11 @@ jobs:
           distribution: temurin
           java-version: "17"
       - uses: gradle/actions/setup-gradle@v4
-      - uses: actions/download-artifact@v4
+      - name: Download all native engine artifacts
+        uses: actions/download-artifact@v4
         with:
-          name: vega-native-binaries
+          pattern: vega-native-*
+          merge-multiple: true
 
       - name: Install SDK 36
         run: |
@@ -409,7 +568,7 @@ jobs:
   # Job 4: Package APKs (Debug + Release ABI Splits) & AAB + 16 KB Check + SHA256
   # =========================================================================
   package-apks-and-reports:
-    needs: [ build-native-engines, verify-quality-and-tests ]
+    needs: [ build-amneziawg, build-xray, build-arman, build-singbox, build-openvpn3, verify-quality-and-tests ]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -419,9 +578,11 @@ jobs:
           distribution: temurin
           java-version: "17"
       - uses: gradle/actions/setup-gradle@v4
-      - uses: actions/download-artifact@v4
+      - name: Download all native engine artifacts
+        uses: actions/download-artifact@v4
         with:
-          name: vega-native-binaries
+          pattern: vega-native-*
+          merge-multiple: true
 
       - name: Install SDK 36
         run: |
@@ -435,18 +596,17 @@ jobs:
       - name: Build Debug APK, Release ABI-split APKs & Release AAB
         run: ./gradlew :app:assembleDebug :app:assembleRelease :app:bundleRelease --stacktrace
 
-      - name: Verify final APKs (zipalign -P 16 + ELF 16 KB + SHA256SUMS + sizes)
+      - name: Verify final APKs (zipalign + ELF 16 KB + SHA256SUMS + sizes)
         run: |
           set -euo pipefail
           ZIPALIGN="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}/build-tools/36.0.0/zipalign"
-          READELF="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}/ndk/${{ env.ANDROID_NDK_VERSION }}/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
           mkdir -p reports dist/apks dist/aab
           cp app/build/outputs/apk/debug/*.apk dist/apks/
           cp app/build/outputs/apk/release/*.apk dist/apks/
           cp app/build/outputs/bundle/release/*.aab dist/aab/
 
           echo "=== FINAL APK ALIGNMENT & SIZE REPORT ===" > reports/BUILD_AND_TEST_REPORT.md
-          echo "| File | Size (MB) | zipalign -P 16 |" >> reports/BUILD_AND_TEST_REPORT.md
+          echo "| File | Size (MB) | zipalign |" >> reports/BUILD_AND_TEST_REPORT.md
           echo "|---|---:|---|" >> reports/BUILD_AND_TEST_REPORT.md
           for apk in dist/apks/*.apk; do
             sz=$(du -m "$apk" | cut -f1)

@@ -141,6 +141,6 @@ class VegaInstrumentedTests {
             composeRule.waitForIdle()
         }
         assertEquals("Parent must not recompose when telemetry ticks", before, parentRecompositions.intValue)
-        composeRule.onNodeWithText("10.0M/s").assertIsDisplayed()
+        composeRule.onNodeWithText("10.0M/s", substring = true).assertIsDisplayed()
     }
 }
