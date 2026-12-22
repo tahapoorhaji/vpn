@@ -435,6 +435,8 @@ jobs:
           git -C "$SRC_DIR" submodule update --init --recursive --depth 1
           "$NDK_BUILD" -j"$(nproc)" \
             NDK_PROJECT_PATH="$SRC_DIR" \
+            NDK_OUT="$SRC_DIR/obj" \
+            NDK_LIBS_OUT="$SRC_DIR/libs" \
             APP_BUILD_SCRIPT="$SRC_DIR/Android.mk" \
             NDK_APPLICATION_MK="$SRC_DIR/Application.mk" \
             APP_PLATFORM=android-26 \
@@ -443,7 +445,15 @@ jobs:
             hev-socks5-tunnel
           for ABI in arm64-v8a armeabi-v7a x86_64; do
             mkdir -p "$GITHUB_WORKSPACE/engine/tunbridge/src/main/jniLibs/$ABI"
-            cp "$SRC_DIR/libs/$ABI/libhev-socks5-tunnel.so" "$GITHUB_WORKSPACE/engine/tunbridge/src/main/jniLibs/$ABI/"
+            if [ -f "$SRC_DIR/libs/$ABI/libhev-socks5-tunnel.so" ]; then
+              cp "$SRC_DIR/libs/$ABI/libhev-socks5-tunnel.so" "$GITHUB_WORKSPACE/engine/tunbridge/src/main/jniLibs/$ABI/"
+            elif [ -f "$SRC_DIR/obj/local/$ABI/libhev-socks5-tunnel.so" ]; then
+              cp "$SRC_DIR/obj/local/$ABI/libhev-socks5-tunnel.so" "$GITHUB_WORKSPACE/engine/tunbridge/src/main/jniLibs/$ABI/"
+            else
+              echo "ERROR: libhev-socks5-tunnel.so not found for $ABI"
+              find "$SRC_DIR" -name "libhev-socks5-tunnel.so"
+              exit 1
+            fi
           done
       - name: Verify 16 KB alignment & collect license header
         run: |
