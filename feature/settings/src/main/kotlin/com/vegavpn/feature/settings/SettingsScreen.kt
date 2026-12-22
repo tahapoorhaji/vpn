@@ -148,6 +148,7 @@ class SettingsViewModel @Inject constructor(
 fun SettingsScreen(viewModel: SettingsViewModel = hiltViewModel()) {
     val context = LocalContext.current
     val toaster = LocalVegaToaster.current
+    val tlsFragmentToast = stringResource(DsR.string.settings_tls_fragment_toast)
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val backupStatus by viewModel.backupStatus.collectAsStateWithLifecycle()
     var passphrase by remember { mutableStateOf("") }
@@ -246,7 +247,7 @@ fun SettingsScreen(viewModel: SettingsViewModel = hiltViewModel()) {
                 BoxToggleRow(stringResource(DsR.string.settings_tls_fragment), settings.tlsFragmentEnabled) { v ->
                     viewModel.update { it.copy(tlsFragmentEnabled = v) }
                     if (v) {
-                        toaster?.showVegaToast(context.getString(DsR.string.settings_tls_fragment_toast), ToastType.Warning)
+                        toaster?.showVegaToast(tlsFragmentToast, ToastType.Warning)
                     }
                 }
                 VegaInsetDivider()
