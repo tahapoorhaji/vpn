@@ -32,10 +32,10 @@ jobs:
         uses: actions/setup-go@v5
         with:
           go-version: ${{ env.GO_VERSION }}
-          cache: true
+          cache: false
 
       - name: Setup Java 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: "17"
@@ -137,15 +137,17 @@ jobs:
           )
 
           # 2) Xray-core on-demand child executable (libxray_bin.so)
+          # -checklinkname=0 is required on Go 1.23+ because github.com/wlynxg/anet uses //go:linkname to net.zoneCache.
           echo ">>> Building libxray_bin.so"
           (
             cd "$SRC_DIR/xray-core"
+            XRAY_LDFLAGS="-s -w -buildid= -checklinkname=0 -extldflags=-Wl,-z,max-page-size=16384"
             build_go_abi arm64-v8a arm64 "" "$CLANG_BIN/aarch64-linux-android26-clang" \
-              "$GITHUB_WORKSPACE/engine/xray/src/main/jniLibs/arm64-v8a/libxray_bin.so" ./main "-s -w -buildid= -extldflags=-Wl,-z,max-page-size=16384" pie
+              "$GITHUB_WORKSPACE/engine/xray/src/main/jniLibs/arm64-v8a/libxray_bin.so" ./main "$XRAY_LDFLAGS" pie
             build_go_abi armeabi-v7a arm 7 "$CLANG_BIN/armv7a-linux-androideabi26-clang" \
-              "$GITHUB_WORKSPACE/engine/xray/src/main/jniLibs/armeabi-v7a/libxray_bin.so" ./main "-s -w -buildid= -extldflags=-Wl,-z,max-page-size=16384" pie
+              "$GITHUB_WORKSPACE/engine/xray/src/main/jniLibs/armeabi-v7a/libxray_bin.so" ./main "$XRAY_LDFLAGS" pie
             build_go_abi x86_64 amd64 "" "$CLANG_BIN/x86_64-linux-android26-clang" \
-              "$GITHUB_WORKSPACE/engine/xray/src/main/jniLibs/x86_64/libxray_bin.so" ./main "-s -w -buildid= -extldflags=-Wl,-z,max-page-size=16384" pie
+              "$GITHUB_WORKSPACE/engine/xray/src/main/jniLibs/x86_64/libxray_bin.so" ./main "$XRAY_LDFLAGS" pie
           )
 
           # 3) Arman VPN Go core on-demand child executable (libarman_bin.so)
@@ -153,21 +155,32 @@ jobs:
           (
             cd "$SRC_DIR/arman-vpn-client/core"
             ARMAN_CMD="./cmd/arman-vpn-core"
+            if [ ! -d "$ARMAN_CMD" ]; then
+              echo "ERROR: expected Arman cmd dir not found: $ARMAN_CMD"
+              ls -la ./cmd || ls -la .
+              exit 1
+            fi
+            ARMAN_LDFLAGS="-s -w -buildid= -checklinkname=0 -extldflags=-Wl,-z,max-page-size=16384"
             build_go_abi arm64-v8a arm64 "" "$CLANG_BIN/aarch64-linux-android26-clang" \
-              "$GITHUB_WORKSPACE/engine/arman/src/main/jniLibs/arm64-v8a/libarman_bin.so" "$ARMAN_CMD" "-s -w -extldflags=-Wl,-z,max-page-size=16384" pie
+              "$GITHUB_WORKSPACE/engine/arman/src/main/jniLibs/arm64-v8a/libarman_bin.so" "$ARMAN_CMD" "$ARMAN_LDFLAGS" pie
             build_go_abi armeabi-v7a arm 7 "$CLANG_BIN/armv7a-linux-androideabi26-clang" \
-              "$GITHUB_WORKSPACE/engine/arman/src/main/jniLibs/armeabi-v7a/libarman_bin.so" "$ARMAN_CMD" "-s -w -extldflags=-Wl,-z,max-page-size=16384" pie
+              "$GITHUB_WORKSPACE/engine/arman/src/main/jniLibs/armeabi-v7a/libarman_bin.so" "$ARMAN_CMD" "$ARMAN_LDFLAGS" pie
             build_go_abi x86_64 amd64 "" "$CLANG_BIN/x86_64-linux-android26-clang" \
-              "$GITHUB_WORKSPACE/engine/arman/src/main/jniLibs/x86_64/libarman_bin.so" "$ARMAN_CMD" "-s -w -extldflags=-Wl,-z,max-page-size=16384" pie
+              "$GITHUB_WORKSPACE/engine/arman/src/main/jniLibs/x86_64/libarman_bin.so" "$ARMAN_CMD" "$ARMAN_LDFLAGS" pie
           )
 
           # 4) sing-box (libbox.aar) via gomobile
           echo ">>> Building sing-box libbox.aar"
           go install github.com/sagernet/gomobile/cmd/gomobile@v0.1.13
           go install github.com/sagernet/gomobile/cmd/gobind@v0.1.13
-          export PATH="$(go env GOPATH)/bin:$PATH"
+          export GOBIN="$(go env GOPATH)/bin"
+          export PATH="$GOBIN:$PATH"
+          test -x "$GOBIN/gomobile"
+          test -x "$GOBIN/gobind"
+          export ANDROID_HOME="$SDK"
+          export ANDROID_SDK_ROOT="$SDK"
           export ANDROID_NDK_HOME="$NDK_DIR"
-          export CGO_LDFLAGS="-Wl,-z,max-page-size=16384"
+          export CGO_LDFLAGS="-Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384"
           mkdir -p "$GITHUB_WORKSPACE/engine/singbox/libs"
           (
             cd "$SRC_DIR/sing-box"
@@ -181,7 +194,9 @@ jobs:
           # 5) OpenVPN 3 Core (libvega_openvpn3.so) via NDK CMake
           echo ">>> Building OpenVPN 3 Core (libvega_openvpn3.so)"
           CMAKE_BIN="$SDK/cmake/${{ env.ANDROID_CMAKE_VERSION }}/bin/cmake"
+          NINJA_BIN="$SDK/cmake/${{ env.ANDROID_CMAKE_VERSION }}/bin/ninja"
           test -x "$CMAKE_BIN"
+          test -x "$NINJA_BIN"
           OVPN_TP="$GITHUB_WORKSPACE/engine/openvpn/src/main/cpp/third_party"
           mkdir -p "$OVPN_TP"
           ln -sfn "$SRC_DIR/openvpn3" "$OVPN_TP/openvpn3"
@@ -191,10 +206,13 @@ jobs:
           for ABI in arm64-v8a armeabi-v7a x86_64; do
             BUILD_DIR="$RUNNER_TEMP/ovpn_build_$ABI"
             "$CMAKE_BIN" -S "$GITHUB_WORKSPACE/engine/openvpn/src/main/cpp" -B "$BUILD_DIR" -G Ninja \
+              -DCMAKE_MAKE_PROGRAM="$NINJA_BIN" \
               -DCMAKE_TOOLCHAIN_FILE="$NDK_DIR/build/cmake/android.toolchain.cmake" \
               -DANDROID_ABI="$ABI" \
               -DANDROID_PLATFORM=android-26 \
               -DANDROID_STL=c++_shared \
+              -DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON \
+              -DCMAKE_SHARED_LINKER_FLAGS="-Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384" \
               -DCMAKE_BUILD_TYPE=Release
             "$CMAKE_BIN" --build "$BUILD_DIR" --target vega_openvpn3 -- -j"$(nproc)"
             mkdir -p "$GITHUB_WORKSPACE/engine/openvpn/src/main/jniLibs/$ABI"
@@ -241,7 +259,7 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: "17"
@@ -331,7 +349,7 @@ jobs:
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: "17"
@@ -389,7 +407,7 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: "17"
