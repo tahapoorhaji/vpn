@@ -17,6 +17,8 @@
 -keep class com.mikepenz.aboutlibraries.** { *; }
 -dontwarn java.lang.management.**
 -dontwarn javax.naming.**
+-dontwarn android.crypto.hpke.**
+-dontwarn com.google.crypto.tink.hybrid.internal.**
 -dontwarn org.conscrypt.**
 -dontwarn org.bouncycastle.**
 -dontwarn org.openjsse.**
