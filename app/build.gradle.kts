@@ -128,6 +128,10 @@ android {
     }
 }
 
+aboutLibraries {
+    offlineMode.set(true)
+}
+
 dependencies {
     implementation(project(":core:model"))
     implementation(project(":core:designsystem"))

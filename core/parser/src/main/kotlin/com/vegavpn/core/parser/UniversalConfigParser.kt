@@ -809,9 +809,9 @@ object UniversalConfigParser {
         candidates: MutableList<ParsedConfigCandidate>,
         items: MutableList<ImportItemResult>,
     ) {
-        val loaded = runCatching {
-            val settings = org.snakeyaml.engine.kmp.api.LoadSettings.builder().build()
-            org.snakeyaml.engine.kmp.api.Load(settings).loadOne(raw)
+        val loaded: Any? = runCatching<Any?> {
+            val settings = it.krzeminski.snakeyaml.engine.kmp.api.LoadSettings()
+            it.krzeminski.snakeyaml.engine.kmp.api.Load(settings).loadOne(raw)
         }.getOrElse { err ->
             items.add(ImportItemResult(sourceLabel, ImportItemResult.Status.FAILED, message = "YAML parse error: ${err.message}"))
             return

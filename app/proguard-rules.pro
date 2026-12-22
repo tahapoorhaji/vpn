@@ -7,7 +7,7 @@
 -keep class com.vegavpn.core.model.** { *; }
 -keep class com.vegavpn.engine.** { *; }
 -keep class hev.htproxy.TProxyService { *; }
--keep class org.snakeyaml.engine.** { *; }
+-keep class it.krzeminski.snakeyaml.engine.** { *; }
 -keep class net.zetetic.** { *; }
 -keep class com.google.crypto.tink.** { *; }
 -keep class io.nekohasekai.libbox.** { *; }

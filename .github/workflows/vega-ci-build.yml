@@ -551,7 +551,7 @@ jobs:
         run: |
           set -o pipefail
           mkdir -p reports
-          ./gradlew :app:exportLibraryDefinitions -PaboutLibraries.exportPath=reports/aboutlibraries.json --stacktrace 2>&1 | tee reports/ci_aboutlibraries.log
+          ./gradlew :app:exportLibraryDefinitionsRelease -PaboutLibraries.exportPath=reports/aboutlibraries.json --stacktrace 2>&1 | tee reports/ci_aboutlibraries.log
           python3 - <<'PY'
           import glob, json, os
           out = [

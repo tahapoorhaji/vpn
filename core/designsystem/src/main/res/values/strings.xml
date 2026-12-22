@@ -159,7 +159,7 @@
     <string name="arman_cleared_msg">Mozilla Account token cleared from Vault.</string>
 
     <!-- Smart Connect -->
-    <string name="smart_subtitle">7-stage protocol-aware ranking with 60s dwell, 20% hysteresis anti-flap, and 3-state verification.</string>
+    <string name="smart_subtitle" formatted="false">7-stage protocol-aware ranking with 60s dwell, 20% hysteresis anti-flap, and 3-state verification.</string>
     <string name="smart_run_benchmark">Run Live Benchmark</string>
     <string name="smart_no_candidates">No reachable candidates matched this profile</string>
     <string name="smart_ranked_count">Ranked %1$d servers</string>
@@ -184,7 +184,7 @@
 
     <!-- Engine Library -->
     <string name="engines_title">Engine Library</string>
-    <string name="engines_subtitle">All engines share the single VegaVpnService TUN owner. Inactive engines consume 0% CPU and 0 resident processes.</string>
+    <string name="engines_subtitle" formatted="false">All engines share the single VegaVpnService TUN owner. Inactive engines consume 0% CPU and 0 resident processes.</string>
     <string name="engines_mode_vpn">Device-Wide VPN</string>
     <string name="engines_mode_app">App-Specific Proxy (Telegram)</string>
     <string name="engines_via_bridge">via hev-socks5-tunnel</string>

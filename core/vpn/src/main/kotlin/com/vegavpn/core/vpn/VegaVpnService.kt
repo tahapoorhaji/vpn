@@ -87,8 +87,9 @@ class VegaVpnService : VpnService(), TunInterfaceProvider, SocketProtector {
             .setMetered(options.metered)
             .addAddress(options.ipv4Address, options.ipv4Prefix)
 
-        if (!options.ipv6Address.isNullOrBlank()) {
-            builder.addAddress(options.ipv6Address, options.ipv6Prefix)
+        val ipv6 = options.ipv6Address
+        if (!ipv6.isNullOrBlank()) {
+            builder.addAddress(ipv6, options.ipv6Prefix)
         }
 
         // IPv4 routes + LAN bypass
