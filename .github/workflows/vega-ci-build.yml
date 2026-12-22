@@ -570,19 +570,33 @@ jobs:
               found = glob.glob("app/build/**/aboutlibraries.json", recursive=True)
               ab_path = found[0] if found else ab_path
           if os.path.exists(ab_path):
-              data = json.load(open(ab_path, encoding="utf-8"))
-              libs = data.get("libraries", [])
-              buckets = {}
-              for lib in libs:
-                  lics = [l.get("spdxId") or l.get("name") or "Unknown" for l in lib.get("licenses", [])]
-                  key = ", ".join(lics) if lics else "Unknown"
-                  buckets.setdefault(key, []).append(lib.get("uniqueId", lib.get("name", "?")))
-              out.append(f"\n## Direct & Transitive JVM/Android Dependencies ({len(libs)} libraries)")
-              out.append("| License | Count |")
-              out.append("|---|---:|")
-              for k, v in sorted(buckets.items(), key=lambda kv: -len(kv[1])):
-                  out.append(f"| `{k}` | {len(v)} |")
+              try:
+                  data = json.load(open(ab_path, encoding="utf-8"))
+                  libs = data.get("libraries", [])
+                  lic_map = data.get("licenses", {}) if isinstance(data.get("licenses"), dict) else {}
+                  buckets = {}
+                  for lib in libs:
+                      raw_lics = lib.get("licenses", []) or []
+                      lics = []
+                      for l in raw_lics:
+                          if isinstance(l, str):
+                              meta = lic_map.get(l, {})
+                              lics.append(meta.get("spdxId") or meta.get("name") or l)
+                          elif isinstance(l, dict):
+                              lics.append(l.get("spdxId") or l.get("name") or "Unknown")
+                      key = ", ".join(sorted(set(lics))) if lics else "Unknown"
+                      buckets.setdefault(key, []).append(lib.get("uniqueId", lib.get("name", "?")))
+                  out.append(f"\n## Direct & Transitive JVM/Android Dependencies ({len(libs)} libraries)")
+                  out.append("| License | Count |")
+                  out.append("|---|---:|")
+                  for k, v in sorted(buckets.items(), key=lambda kv: -len(kv[1])):
+                      out.append(f"| `{k}` | {len(v)} |")
+              except Exception as e:
+                  out.append(f"\n## AboutLibraries Parse Note\nCould not summarize `{ab_path}`: {e}")
+          else:
+              out.append("\n## AboutLibraries\nNo `aboutlibraries.json` found at `reports/aboutlibraries.json` or `app/build/**`.")
           open("reports/LICENSE_AUDIT_REPORT.md", "w", encoding="utf-8").write("\n".join(out) + "\n")
+          print("Wrote reports/LICENSE_AUDIT_REPORT.md")
           PY
 
       - name: Upload quality reports & snapshots

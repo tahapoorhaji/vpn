@@ -17,3 +17,14 @@
 -keep class com.mikepenz.aboutlibraries.** { *; }
 -dontwarn java.lang.management.**
 -dontwarn javax.naming.**
+-dontwarn org.conscrypt.**
+-dontwarn org.bouncycastle.**
+-dontwarn org.openjsse.**
+-dontwarn javax.annotation.**
+-dontwarn com.google.errorprone.**
+-dontwarn org.slf4j.**
+-dontwarn com.sun.jna.**
+-dontwarn io.nekohasekai.libbox.**
+-dontwarn hev.htproxy.**
+-dontwarn it.krzeminski.snakeyaml.**
+-dontwarn okhttp3.**
