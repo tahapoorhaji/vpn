@@ -84,8 +84,11 @@ class VegaVpnService : VpnService(), TunInterfaceProvider, SocketProtector {
             .setSession(options.sessionName)
             .setMtu(options.mtu.coerceIn(1280, 1500))
             .setBlocking(false)
-            .setMetered(options.metered)
             .addAddress(options.ipv4Address, options.ipv4Prefix)
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            builder.setMetered(options.metered)
+        }
 
         val ipv6 = options.ipv6Address
         if (!ipv6.isNullOrBlank()) {

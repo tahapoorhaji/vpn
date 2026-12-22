@@ -55,10 +55,12 @@ data class NormalizedServerProfile(
 ) {
     val isDeviceWideVpn: Boolean get() = engineId.isDeviceWideVpn
     val isMissingCredentials: Boolean
-        get() = authRequirement != AuthRequirement.NONE &&
-            authRequirement != AuthRequirement.OPTIONAL &&
-            credentialProfileId.isNullOrBlank() &&
-            !hasInlineSecrets
+        get() = when (authRequirement) {
+            AuthRequirement.NONE, AuthRequirement.OPTIONAL -> false
+            AuthRequirement.REQUIRED_USER_PASS,
+            AuthRequirement.REQUIRED_MOZILLA_ACCOUNT -> credentialProfileId.isNullOrBlank()
+            AuthRequirement.REQUIRED_CERT_OR_KEY -> credentialProfileId.isNullOrBlank() && !hasInlineSecrets
+        }
 
     val securityQuality: Float
         get() = when (security) {

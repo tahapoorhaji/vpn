@@ -551,7 +551,7 @@ jobs:
         run: |
           set -o pipefail
           mkdir -p reports
-          ./gradlew :app:exportLibraryDefinitionsRelease -PaboutLibraries.exportPath=reports/aboutlibraries.json --stacktrace 2>&1 | tee reports/ci_aboutlibraries.log
+          ./gradlew :app:exportLibraryDefinitionsRelease --stacktrace 2>&1 | tee reports/ci_aboutlibraries.log
           python3 - <<'PY'
           import glob, json, os
           out = [
@@ -628,7 +628,10 @@ jobs:
                 done
               fi
               if [ -f "$LOG" ]; then
-                grep -nE "e: |Error:|ERROR:|FAILURE:|FAILED|Exception|Unresolved reference|incompatible|minCompileSdk|Manifest merger" "$LOG" | head -n 60 || tail -n 40 "$LOG"
+                grep -nE "e: |Error:|ERROR:|FAILURE:|FAILED|Exception|Unresolved reference|incompatible|minCompileSdk|Manifest merger|metadata" "$LOG" | head -n 60 || tail -n 40 "$LOG"
+                if [ "$NAME" = "aboutlibraries" ]; then
+                  tail -n 40 "$LOG"
+                fi
               else
                 echo "(log file missing: $LOG)"
               fi

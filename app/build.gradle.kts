@@ -130,6 +130,9 @@ android {
 
 aboutLibraries {
     offlineMode.set(true)
+    export {
+        outputFile.set(rootProject.file("reports/aboutlibraries.json"))
+    }
 }
 
 dependencies {
@@ -179,6 +182,7 @@ dependencies {
     implementation(libs.zxing.core)
     implementation(libs.hilt.android)
     ksp(libs.hilt.compiler)
+    annotationProcessor(libs.kotlin.metadata.jvm)
     implementation(libs.androidx.hilt.navigation.compose)
 
     debugImplementation(libs.leakcanary.android)
