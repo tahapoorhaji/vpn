@@ -81,7 +81,7 @@ class VegaLogBuffer(
             appendLine("=== VEGA VPN DIAGNOSTIC BUNDLE (REDACTED) ===")
             appendLine("exported_at=${fmt.format(Date())}")
             headerInfo.forEach { (k, v) ->
-                appendLine("${SecretRedactor.redact(k)}=${SecretRedactor.redact(v)}")
+                appendLine(SecretRedactor.redact("$k=$v"))
             }
             appendLine("--- LOGS (${snapshot.size} entries) ---")
             snapshot.forEach { entry ->

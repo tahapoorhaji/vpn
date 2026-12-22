@@ -293,7 +293,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p reports
-          python3 scripts/verify_16kb_alignment.py engine/singbox/libs/libbox.aar engine/tunbridge/libs/hev-socks5-tunnel-2.21.0.aar | tee reports/align_singbox.txt
+          python3 scripts/verify_16kb_alignment.py engine/singbox/libs/libbox.aar | tee reports/align_singbox.txt
           echo "--- sing-box (v1.14.10): GPL-3.0-or-later ---" > reports/license_singbox.txt
       - uses: actions/upload-artifact@v4
         with:
@@ -402,10 +402,75 @@ jobs:
           retention-days: 7
 
   # =========================================================================
+  # Job 1f: hev-socks5-tunnel 2.21.0 built for android-26 (preserves minSdk = 26)
+  # =========================================================================
+  build-tunbridge:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Setup Android NDK 28.2
+        run: |
+          set -euo pipefail
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
+          yes | "$SDK/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$SDK" --licenses > /dev/null || true
+          "$SDK/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$SDK" "ndk;${{ env.ANDROID_NDK_VERSION }}"
+      - name: Cache libhev-socks5-tunnel.so (API 26)
+        id: cache-tunbridge
+        uses: actions/cache@v4
+        with:
+          path: engine/tunbridge/src/main/jniLibs
+          key: vega-tunbridge-2.21.0-api26-ndk28.2-16kb
+      - name: Build libhev-socks5-tunnel.so (APP_PLATFORM=android-26, 16 KB aligned)
+        if: steps.cache-tunbridge.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          NDK_BUILD="$SDK/ndk/${{ env.ANDROID_NDK_VERSION }}/ndk-build"
+          test -x "$NDK_BUILD"
+          SRC_DIR="$RUNNER_TEMP/hev-socks5-tunnel"
+          git clone --depth 1 --branch 2.21.0 --single-branch https://github.com/heiher/hev-socks5-tunnel.git "$SRC_DIR"
+          git -C "$SRC_DIR" submodule update --init --recursive --depth 1
+          "$NDK_BUILD" -j"$(nproc)" \
+            NDK_PROJECT_PATH="$SRC_DIR" \
+            APP_BUILD_SCRIPT="$SRC_DIR/Android.mk" \
+            NDK_APPLICATION_MK="$SRC_DIR/Application.mk" \
+            APP_PLATFORM=android-26 \
+            APP_ABI="arm64-v8a armeabi-v7a x86_64" \
+            APP_SUPPORT_FLEXIBLE_PAGE_SIZES=true \
+            hev-socks5-tunnel
+          for ABI in arm64-v8a armeabi-v7a x86_64; do
+            mkdir -p "$GITHUB_WORKSPACE/engine/tunbridge/src/main/jniLibs/$ABI"
+            cp "$SRC_DIR/libs/$ABI/libhev-socks5-tunnel.so" "$GITHUB_WORKSPACE/engine/tunbridge/src/main/jniLibs/$ABI/"
+          done
+      - name: Verify 16 KB alignment & collect license header
+        run: |
+          set -euo pipefail
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          READELF="$SDK/ndk/${{ env.ANDROID_NDK_VERSION }}/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
+          mkdir -p reports
+          python3 scripts/verify_16kb_alignment.py $(find engine/tunbridge/src/main/jniLibs -name '*.so' | sort) | tee reports/align_tunbridge.txt
+          for so in $(find engine/tunbridge/src/main/jniLibs -name '*.so' | sort); do
+            echo "--- $so ---" >> reports/align_tunbridge.txt
+            "$READELF" -l "$so" | grep -E "LOAD|Align" | head -n 8 >> reports/align_tunbridge.txt
+          done
+          echo "--- hev-socks5-tunnel (2.21.0, android-26): MIT ---" > reports/license_tunbridge.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vega-native-tunbridge
+          path: |
+            engine/tunbridge/src/main/jniLibs
+            reports/align_tunbridge.txt
+            reports/license_tunbridge.txt
+          retention-days: 7
+
+  # =========================================================================
   # Job 2: Compile All Modules (--continue), Detekt, Unit Tests, Roborazzi, Lint
   # =========================================================================
   verify-quality-and-tests:
-    needs: [ build-amneziawg, build-xray, build-arman, build-singbox, build-openvpn3 ]
+    needs: [ build-amneziawg, build-xray, build-arman, build-singbox, build-openvpn3, build-tunbridge ]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -539,14 +604,21 @@ jobs:
             "detekt:${{ steps.detekt.outcome }}:reports/ci_detekt.log" \
             "compile_and_tests:${{ steps.compile_and_tests.outcome }}:reports/ci_compile_tests.log" \
             "roborazzi:${{ steps.roborazzi.outcome }}:reports/ci_roborazzi.log" \
-            "lint:${{ steps.lint.outcome }}:reports/ci_lint.log"; do
+            "lint:${{ steps.lint.outcome }}:reports/ci_lint.log" \
+            "aboutlibraries:${{ steps.aboutlibraries.outcome }}:reports/ci_aboutlibraries.log"; do
             IFS=: read -r NAME OUTCOME LOG <<< "$pair"
             if [ "$OUTCOME" != "success" ]; then
-              FAIL=1
+              if [ "$NAME" != "aboutlibraries" ]; then FAIL=1; fi
               echo ""
               echo "========== ERROR EXCERPT: $NAME ($OUTCOME) =========="
+              if [ "$NAME" = "lint" ]; then
+                for lf in $(find . -name "lint-results-release.txt" 2>/dev/null | sort); do
+                  echo "--- $lf ---"
+                  grep -nE "Error:|Fatal:" "$lf" | head -n 40 || head -n 30 "$lf"
+                done
+              fi
               if [ -f "$LOG" ]; then
-                grep -nE "e: |ERROR:|FAILURE:|FAILED|Exception|Unresolved reference|incompatible" "$LOG" | head -n 60 || tail -n 40 "$LOG"
+                grep -nE "e: |Error:|ERROR:|FAILURE:|FAILED|Exception|Unresolved reference|incompatible|minCompileSdk|Manifest merger" "$LOG" | head -n 60 || tail -n 40 "$LOG"
               else
                 echo "(log file missing: $LOG)"
               fi
@@ -558,7 +630,7 @@ jobs:
   # Job 3: Ubuntu KVM Android Emulator Integration Tests
   # =========================================================================
   emulator-integration-tests:
-    needs: [ build-amneziawg, build-xray, build-arman, build-singbox, build-openvpn3 ]
+    needs: [ build-amneziawg, build-xray, build-arman, build-singbox, build-openvpn3, build-tunbridge ]
     runs-on: ubuntu-latest
     timeout-minutes: 35
     steps:
@@ -614,7 +686,7 @@ jobs:
   # Job 4: Package APKs (Debug + Release ABI Splits) & AAB + 16 KB Check + SHA256
   # =========================================================================
   package-apks-and-reports:
-    needs: [ build-amneziawg, build-xray, build-arman, build-singbox, build-openvpn3, verify-quality-and-tests ]
+    needs: [ build-amneziawg, build-xray, build-arman, build-singbox, build-openvpn3, build-tunbridge, verify-quality-and-tests ]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:

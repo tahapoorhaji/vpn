@@ -142,8 +142,8 @@ dependencies {
     implementation(project(":engine:api"))
     implementation(project(":engine:tunbridge"))
     implementation(project(":engine:singbox"))
-    // Package prebuilt local AARs directly in :app (AGP 8.13+ forbids direct local .aar in library AARs)
-    implementation(files("../engine/tunbridge/libs/hev-socks5-tunnel-2.21.0.aar"))
+    // Package prebuilt sing-box libbox.aar directly in :app (AGP 8.13+ forbids direct local .aar in library AARs).
+    // hev-socks5-tunnel is compiled in CI for android-26 directly into :engine:tunbridge/src/main/jniLibs/.
     implementation(fileTree(mapOf("dir" to "../engine/singbox/libs", "include" to listOf("*.aar"))))
     implementation(project(":engine:xray"))
     implementation(project(":engine:openvpn"))

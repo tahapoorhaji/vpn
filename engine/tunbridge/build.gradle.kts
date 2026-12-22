@@ -20,9 +20,7 @@ android {
 
 dependencies {
     api(project(":core:model"))
-    // Local AAR is compileOnly here to avoid AGP "Direct local .aar file dependencies" error in library AAR builds.
-    // Packaged directly into :app via implementation(files(...)).
-    compileOnly(files("libs/hev-socks5-tunnel-2.21.0.aar"))
-    testImplementation(files("libs/hev-socks5-tunnel-2.21.0.aar"))
+    // Native libhev-socks5-tunnel.so (API 26, 16 KB aligned) is built in CI by build-tunbridge
+    // and placed under src/main/jniLibs/<abi>/. Java wrapper lives in src/main/java/hev/htproxy/.
     testImplementation(libs.junit4)
 }

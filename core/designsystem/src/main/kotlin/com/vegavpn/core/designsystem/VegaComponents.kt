@@ -76,10 +76,10 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.currentStateAsState
-import com.composables.core.Dialog
-import com.composables.core.DialogPanel
-import com.composables.core.DialogState
-import com.composables.core.Scrim
+import com.composeunstyled.Dialog
+import com.composeunstyled.DialogPanel
+import com.composeunstyled.DialogState
+import com.composeunstyled.Scrim
 import com.vegavpn.core.model.EngineId
 import com.vegavpn.core.model.ServerVerificationState
 
