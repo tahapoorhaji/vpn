@@ -73,6 +73,16 @@ public:
     void acc_event(const openvpn::ClientAPI::AppCustomControlMessageEvent&) override {}
     bool pause_on_connection_timeout() override { return false; }
 
+    void external_pki_cert_request(openvpn::ClientAPI::ExternalPKICertRequest& req) override {
+        req.error = true;
+        req.errorText = "External PKI is not enabled in VEGA OpenVPN 3 bridge; provide inline or Vault-managed certificates.";
+    }
+
+    void external_pki_sign_request(openvpn::ClientAPI::ExternalPKISignRequest& req) override {
+        req.error = true;
+        req.errorText = "External PKI signing is not enabled in VEGA OpenVPN 3 bridge; provide inline or Vault-managed private keys.";
+    }
+
     bool tun_builder_new() override {
         tun_ipv4_.clear();
         tun_ipv4_prefix_ = 24;

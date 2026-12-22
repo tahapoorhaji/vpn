@@ -47,7 +47,6 @@ target_compile_definitions(vega_openvpn3 PRIVATE
     USE_ASIO
     USE_MBEDTLS
     HAVE_LZ4
-    OPENVPN_PLATFORM_ANDROID
     _REENTRANT
 )
 
