@@ -110,7 +110,7 @@ jobs:
             local abi="$1" goarch="$2" goarm="$3" cc="$4" out="$5" pkg="$6" ldflags="$7" mode="$8"
             test -x "$cc" || { echo "ERROR: compiler not executable: $cc"; exit 1; }
             mkdir -p "$(dirname "$out")"
-            local full_ldflags="$ldflags -linkmode=external -extldflags='-Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384'"
+            local full_ldflags="$ldflags -linkmode=external -extldflags=-Wl,-z,max-page-size=16384,-z,common-page-size=16384"
             if [ "$mode" = "c-shared" ]; then
               GOOS=android GOARCH="$goarch" GOARM="$goarm" CGO_ENABLED=1 CC="$cc" \
                 CGO_LDFLAGS="-Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384 -llog" \
@@ -186,7 +186,7 @@ jobs:
             gomobile bind -v -target="android/arm64,android/arm,android/amd64" -androidapi 26 -trimpath -buildvcs=false \
               -javapkg=io.nekohasekai -libname=box \
               -tags="with_gvisor,with_quic,with_wireguard,with_utls,with_clash_api,with_low_memory,http2legacy,badlinkname,tfogo_checklinkname0" \
-              -ldflags="-s -w -buildid= -checklinkname=0 -linkmode=external -X github.com/sagernet/sing-box/constant.Version=1.14.10 -X runtime.godebugDefault=multipathtcp=0,tlssha1=1 -extldflags='-Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384'" \
+              -ldflags="-s -w -buildid= -checklinkname=0 -linkmode=external -X github.com/sagernet/sing-box/constant.Version=1.14.10 -X runtime.godebugDefault=multipathtcp=0,tlssha1=1 -extldflags=-Wl,-z,max-page-size=16384,-z,common-page-size=16384" \
               -o "$GITHUB_WORKSPACE/engine/singbox/libs/libbox.aar" ./experimental/libbox
           )
 
