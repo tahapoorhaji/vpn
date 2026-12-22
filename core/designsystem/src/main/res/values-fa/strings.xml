@@ -125,7 +125,7 @@
     <string name="sub_add_sync">افزودن و همگام‌سازی</string>
     <string name="sub_empty_title">اشتراکی ثبت نشده است</string>
     <string name="sub_empty_desc">برای ذخیره امن و همگام‌سازی خودکار بدون حذف تنظیمات شخصی، یک لینک HTTPS اضافه کنید.</string>
-    <string name="sub_status_line">%1$d سرور · HTTP %2$s · %3$dms</string>
+    <string name="sub_status_line">%1$d سرور · HTTP %2$s · %3$sms</string>
     <string name="sub_quota_line">سهمیه: %1$s / %2$s GB</string>
     <string name="sub_delete_title">حذف اشتراک؟</string>
     <string name="sub_delete_desc">اشتراک «%1$s» و سرورهای همگام‌شده با آن از حافظه محلی حذف می‌شوند.</string>

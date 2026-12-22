@@ -432,32 +432,51 @@ jobs:
           echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
           yes | "$SDK/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$SDK" --licenses > /dev/null || true
           "$SDK/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$SDK" "platforms;android-36" "build-tools;36.0.0" "ndk;${{ env.ANDROID_NDK_VERSION }}" "cmake;${{ env.ANDROID_CMAKE_VERSION }}"
+          chmod +x gradlew scripts/*.sh 2>/dev/null || true
+          mkdir -p reports
 
       - name: Run Detekt static analysis
-        run: ./gradlew detekt --continue
+        id: detekt
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          ./gradlew detekt --continue 2>&1 | tee reports/ci_detekt.log
 
-      - name: Compile all 28 modules & run JVM unit tests (--continue shows all errors at once)
-        run: ./gradlew compileDebugKotlin compileDebugUnitTestKotlin compileDebugAndroidTestKotlin testDebugUnitTest --continue --stacktrace
+      - name: Compile all 28 modules & run JVM unit tests (--continue + Compose Metrics)
+        id: compile_and_tests
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          ./gradlew compileDebugKotlin compileDebugUnitTestKotlin compileDebugAndroidTestKotlin testDebugUnitTest \
+            -Pvega.enableComposeMetrics=true --continue --stacktrace 2>&1 | tee reports/ci_compile_tests.log
 
       - name: Record or Verify Roborazzi visual snapshots (Dark/Light/Persian RTL)
+        id: roborazzi
+        continue-on-error: true
         run: |
-          set -euo pipefail
+          set -o pipefail
           if [ -d app/src/test/snapshots ] && ls app/src/test/snapshots/*.png >/dev/null 2>&1; then
             echo "Baseline PNGs found — verifying Roborazzi snapshots..."
-            ./gradlew :app:verifyRoborazziDebug --tests "*.VegaRoborazziSnapshotTest"
+            ./gradlew :app:verifyRoborazziDebug --tests "*.VegaRoborazziSnapshotTest" --stacktrace 2>&1 | tee reports/ci_roborazzi.log
           else
             echo "No baseline PNGs yet — recording initial Roborazzi snapshots..."
-            ./gradlew :app:recordRoborazziDebug --tests "*.VegaRoborazziSnapshotTest"
+            ./gradlew :app:recordRoborazziDebug --tests "*.VegaRoborazziSnapshotTest" --stacktrace 2>&1 | tee reports/ci_roborazzi.log
           fi
 
       - name: Run Android Lint (Release)
-        run: ./gradlew lintRelease --continue
+        id: lint
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          ./gradlew lintRelease --continue --stacktrace 2>&1 | tee reports/ci_lint.log
 
       - name: Export AboutLibraries & Neutral LICENSE_AUDIT_REPORT.md
+        id: aboutlibraries
+        continue-on-error: true
         run: |
-          set -euo pipefail
+          set -o pipefail
           mkdir -p reports
-          ./gradlew :app:exportLibraryDefinitions -PaboutLibraries.exportPath=reports/aboutlibraries.json || true
+          ./gradlew :app:exportLibraryDefinitions -PaboutLibraries.exportPath=reports/aboutlibraries.json --stacktrace 2>&1 | tee reports/ci_aboutlibraries.log
           python3 - <<'PY'
           import glob, json, os
           out = [
@@ -504,6 +523,37 @@ jobs:
             reports/
           retention-days: 14
 
+      - name: Job 2 Summary Gate (collects EVERY failure in one run)
+        if: always()
+        run: |
+          set -u
+          echo "| Check | Outcome |"
+          echo "|---|---|"
+          echo "| Detekt | ${{ steps.detekt.outcome }} |"
+          echo "| Compile + Unit Tests | ${{ steps.compile_and_tests.outcome }} |"
+          echo "| Roborazzi | ${{ steps.roborazzi.outcome }} |"
+          echo "| Lint Release | ${{ steps.lint.outcome }} |"
+          echo "| AboutLibraries | ${{ steps.aboutlibraries.outcome }} |"
+          FAIL=0
+          for pair in \
+            "detekt:${{ steps.detekt.outcome }}:reports/ci_detekt.log" \
+            "compile_and_tests:${{ steps.compile_and_tests.outcome }}:reports/ci_compile_tests.log" \
+            "roborazzi:${{ steps.roborazzi.outcome }}:reports/ci_roborazzi.log" \
+            "lint:${{ steps.lint.outcome }}:reports/ci_lint.log"; do
+            IFS=: read -r NAME OUTCOME LOG <<< "$pair"
+            if [ "$OUTCOME" != "success" ]; then
+              FAIL=1
+              echo ""
+              echo "========== ERROR EXCERPT: $NAME ($OUTCOME) =========="
+              if [ -f "$LOG" ]; then
+                grep -nE "e: |ERROR:|FAILURE:|FAILED|Exception|Unresolved reference|incompatible" "$LOG" | head -n 60 || tail -n 40 "$LOG"
+              else
+                echo "(log file missing: $LOG)"
+              fi
+            fi
+          done
+          exit "$FAIL"
+
   # =========================================================================
   # Job 3: Ubuntu KVM Android Emulator Integration Tests
   # =========================================================================
@@ -532,6 +582,7 @@ jobs:
           echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
           yes | "$SDK/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$SDK" --licenses > /dev/null || true
           "$SDK/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$SDK" "platforms;android-36" "build-tools;36.0.0" "ndk;${{ env.ANDROID_NDK_VERSION }}" "cmake;${{ env.ANDROID_CMAKE_VERSION }}"
+          chmod +x gradlew scripts/*.sh
 
       - name: Enable KVM permissions
         run: |
@@ -547,12 +598,7 @@ jobs:
           arch: x86_64
           profile: pixel_6
           disable-animations: true
-          script: |
-            set -euo pipefail
-            mkdir -p reports
-            ./gradlew :app:connectedDebugAndroidTest --stacktrace
-            adb shell dumpsys meminfo com.vegavpn.android.debug > reports/emulator_meminfo.txt || true
-            adb shell dumpsys gfxinfo com.vegavpn.android.debug > reports/emulator_gfxinfo.txt || true
+          script: bash scripts/run_emulator_tests.sh
 
       - name: Upload emulator test & profiler reports
         uses: actions/upload-artifact@v4
@@ -592,9 +638,18 @@ jobs:
           echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
           yes | "$SDK/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$SDK" --licenses > /dev/null || true
           "$SDK/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$SDK" "platforms;android-36" "build-tools;36.0.0" "ndk;${{ env.ANDROID_NDK_VERSION }}" "cmake;${{ env.ANDROID_CMAKE_VERSION }}"
+          chmod +x gradlew scripts/*.sh 2>/dev/null || true
+          mkdir -p reports
 
-      - name: Build Debug APK, Release ABI-split APKs & Release AAB
-        run: ./gradlew :app:assembleDebug :app:assembleRelease :app:bundleRelease --stacktrace
+      - name: Build Debug APK & Release ABI-split APKs
+        run: |
+          set -o pipefail
+          ./gradlew :app:assembleDebug :app:assembleRelease --stacktrace 2>&1 | tee reports/ci_assemble_apks.log
+
+      - name: Build Release AAB (ABI splits disabled for AAB)
+        run: |
+          set -o pipefail
+          ./gradlew :app:bundleRelease -PdisableAbiSplits=true --stacktrace 2>&1 | tee reports/ci_bundle_release.log
 
       - name: Verify final APKs (zipalign + ELF 16 KB + SHA256SUMS + sizes)
         run: |
@@ -606,6 +661,8 @@ jobs:
           cp app/build/outputs/bundle/release/*.aab dist/aab/
 
           echo "=== FINAL APK ALIGNMENT & SIZE REPORT ===" > reports/BUILD_AND_TEST_REPORT.md
+          echo "Physical Device Verification: **Unverified**" >> reports/BUILD_AND_TEST_REPORT.md
+          echo "" >> reports/BUILD_AND_TEST_REPORT.md
           echo "| File | Size (MB) | zipalign |" >> reports/BUILD_AND_TEST_REPORT.md
           echo "|---|---:|---|" >> reports/BUILD_AND_TEST_REPORT.md
           for apk in dist/apks/*.apk; do
@@ -647,6 +704,7 @@ jobs:
 
       - name: Upload Build, License & Checksum Reports
         uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: vega-vpn-reports
           path: |

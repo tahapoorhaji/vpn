@@ -50,7 +50,10 @@ android {
 
     splits {
         abi {
-            isEnable = gradle.startParameter.taskNames.any { it.contains("assembleRelease", ignoreCase = true) }
+            val taskNames = gradle.startParameter.taskNames
+            val isBundle = taskNames.any { it.contains("bundle", ignoreCase = true) }
+            val disabledByProp = providers.gradleProperty("disableAbiSplits").orNull == "true"
+            isEnable = !isBundle && !disabledByProp && taskNames.any { it.contains("assembleRelease", ignoreCase = true) }
             reset()
             include("arm64-v8a", "armeabi-v7a")
             isUniversalApk = true
@@ -94,8 +97,29 @@ android {
             useLegacyPackaging = true
         }
         resources {
-            excludes += listOf("/META-INF/{AL2.0,LGPL2.1}", "META-INF/DEPENDENCIES")
+            excludes += listOf(
+                "/META-INF/{AL2.0,LGPL2.1}",
+                "META-INF/DEPENDENCIES",
+                "META-INF/LICENSE*",
+                "META-INF/NOTICE*",
+                "META-INF/INDEX.LIST",
+                "META-INF/*.kotlin_module",
+                "META-INF/versions/9/OSGI-INF/MANIFEST.MF",
+            )
         }
+    }
+
+    lint {
+        abortOnError = true
+        warningsAsErrors = false
+        checkReleaseBuilds = true
+        disable += setOf(
+            "GradleDependency",
+            "NewerVersionAvailable",
+            "ObsoleteSdkInt",
+            "UnusedResources",
+            "AndroidGradlePluginVersion",
+        )
     }
 
     compileOptions {
@@ -118,6 +142,9 @@ dependencies {
     implementation(project(":engine:api"))
     implementation(project(":engine:tunbridge"))
     implementation(project(":engine:singbox"))
+    // Package prebuilt local AARs directly in :app (AGP 8.13+ forbids direct local .aar in library AARs)
+    implementation(files("../engine/tunbridge/libs/hev-socks5-tunnel-2.21.0.aar"))
+    implementation(fileTree(mapOf("dir" to "../engine/singbox/libs", "include" to listOf("*.aar"))))
     implementation(project(":engine:xray"))
     implementation(project(":engine:openvpn"))
     implementation(project(":engine:amneziawg"))

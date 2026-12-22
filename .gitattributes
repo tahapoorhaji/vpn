@@ -1,0 +1,4 @@
+# Ensure shell scripts and Gradle wrapper always keep Unix LF line endings
+gradlew text eol=lf
+*.sh text eol=lf
+*.bat text eol=crlf

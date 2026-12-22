@@ -11,6 +11,9 @@
 -keep class net.zetetic.** { *; }
 -keep class com.google.crypto.tink.** { *; }
 -keep class io.nekohasekai.libbox.** { *; }
+-keep class go.** { *; }
+-keep class androidx.room.** { *; }
+-keep class com.vegavpn.core.database.** { *; }
 -keep class com.mikepenz.aboutlibraries.** { *; }
 -dontwarn java.lang.management.**
 -dontwarn javax.naming.**

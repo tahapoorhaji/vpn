@@ -20,8 +20,9 @@ android {
 
 dependencies {
     api(project(":engine:api"))
-    // Local libbox.aar compiled from SagerNet/sing-box v1.14.10 via gomobile (placed into libs/)
-    implementation(fileTree(mapOf("dir" to "libs", "include" to listOf("*.aar"))))
+    // Local libbox.aar compiled from SagerNet/sing-box v1.14.10 via gomobile.
+    // compileOnly here (packaged into :app) to avoid AGP direct local .aar library errors.
+    compileOnly(fileTree(mapOf("dir" to "libs", "include" to listOf("*.aar"))))
     testImplementation(libs.junit4)
     testImplementation(libs.kotlinx.coroutines.test)
 }

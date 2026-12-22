@@ -270,8 +270,8 @@ fun SettingsScreen(viewModel: SettingsViewModel = hiltViewModel()) {
                 SplitTunnelMode.entries.forEach { m ->
                     val labelRes = when (m) {
                         SplitTunnelMode.DISABLED -> DsR.string.settings_split_disabled
-                        SplitTunnelMode.ALLOWLIST -> DsR.string.settings_split_allowlist
-                        SplitTunnelMode.DENYLIST -> DsR.string.settings_split_denylist
+                        SplitTunnelMode.ALLOW_LIST -> DsR.string.settings_split_allowlist
+                        SplitTunnelMode.DENY_LIST -> DsR.string.settings_split_denylist
                     }
                     FilterChip(
                         selected = settings.splitTunnelMode == m,
