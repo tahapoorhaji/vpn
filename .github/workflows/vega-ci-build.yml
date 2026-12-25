@@ -6,6 +6,12 @@ on:
   pull_request:
     branches: [ "main", "master" ]
   workflow_dispatch:
+    inputs:
+      fast_package_only:
+        description: "Skip tests/lint/emulator and package Debug/Release APKs + AAB immediately"
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -517,6 +523,7 @@ jobs:
   # Job 2: Compile All Modules (--continue), Detekt, Unit Tests, Roborazzi, Lint
   # =========================================================================
   verify-quality-and-tests:
+    if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.fast_package_only) }}
     needs: [ build-amneziawg, build-xray, build-arman, build-singbox, build-openvpn3, build-tunbridge ]
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -708,6 +715,7 @@ jobs:
   # Job 3: Ubuntu KVM Android Emulator Integration Tests
   # =========================================================================
   emulator-integration-tests:
+    if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.fast_package_only) }}
     needs: [ build-amneziawg, build-xray, build-arman, build-singbox, build-openvpn3, build-tunbridge ]
     runs-on: ubuntu-latest
     timeout-minutes: 35
@@ -764,7 +772,7 @@ jobs:
   # Job 4: Package APKs (Debug + Release ABI Splits) & AAB + 16 KB Check + SHA256
   # =========================================================================
   package-apks-and-reports:
-    needs: [ build-amneziawg, build-xray, build-arman, build-singbox, build-openvpn3, build-tunbridge, verify-quality-and-tests ]
+    needs: [ build-amneziawg, build-xray, build-arman, build-singbox, build-openvpn3, build-tunbridge ]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -791,15 +799,20 @@ jobs:
           chmod +x gradlew scripts/*.sh 2>/dev/null || true
           mkdir -p reports
 
-      - name: Build Debug APK & Release ABI-split APKs
+      - name: Build Debug APK (x86_64 + phone ABIs)
         run: |
           set -o pipefail
-          ./gradlew :app:assembleDebug :app:assembleRelease --stacktrace 2>&1 | tee reports/ci_assemble_apks.log
+          ./gradlew :app:assembleDebug --stacktrace 2>&1 | tee reports/ci_assemble_debug.log
 
-      - name: Build Release AAB (ABI splits disabled for AAB)
+      - name: Build Release ABI-split APKs (arm64-v8a, armeabi-v7a)
         run: |
           set -o pipefail
-          ./gradlew :app:bundleRelease -PdisableAbiSplits=true --stacktrace 2>&1 | tee reports/ci_bundle_release.log
+          ./gradlew :app:assembleRelease -PenableAbiSplits=true --stacktrace 2>&1 | tee reports/ci_assemble_release.log
+
+      - name: Build Release AAB (phone ABIs only, no ABI splits)
+        run: |
+          set -o pipefail
+          ./gradlew :app:bundleRelease --stacktrace 2>&1 | tee reports/ci_bundle_release.log
 
       - name: Verify final APKs (zipalign + ELF 16 KB + SHA256SUMS + sizes)
         run: |

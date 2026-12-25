@@ -48,15 +48,20 @@ android {
         }
     }
 
+    val enableAbiSplits = providers.gradleProperty("enableAbiSplits")
+        .map { it.toBoolean() }
+        .getOrElse(false)
+
     splits {
         abi {
-            val taskNames = gradle.startParameter.taskNames
-            val isBundle = taskNames.any { it.contains("bundle", ignoreCase = true) }
-            val disabledByProp = providers.gradleProperty("disableAbiSplits").orNull == "true"
-            isEnable = !isBundle && !disabledByProp && taskNames.any { it.contains("assembleRelease", ignoreCase = true) }
-            reset()
-            include("arm64-v8a", "armeabi-v7a")
-            isUniversalApk = false
+            if (enableAbiSplits) {
+                isEnable = true
+                reset()
+                include("arm64-v8a", "armeabi-v7a")
+                isUniversalApk = false
+            } else {
+                isEnable = false
+            }
         }
     }
 
@@ -64,15 +69,19 @@ android {
         debug {
             applicationIdSuffix = ".debug"
             isMinifyEnabled = false
-            ndk {
-                abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64")
+            if (!enableAbiSplits) {
+                ndk {
+                    abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64")
+                }
             }
         }
         release {
             isMinifyEnabled = true
             isShrinkResources = true
-            ndk {
-                abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+            if (!enableAbiSplits) {
+                ndk {
+                    abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+                }
             }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
