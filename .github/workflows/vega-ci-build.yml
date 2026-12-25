@@ -678,6 +678,20 @@ jobs:
                   grep -nE "Error:|Fatal:" "$lf" | head -n 40 || head -n 30 "$lf"
                 done
               fi
+              if [ "$NAME" = "compile_and_tests" ] || [ "$NAME" = "roborazzi" ]; then
+                python3 - <<'PY'
+          import glob, xml.etree.ElementTree as ET
+          for xf in sorted(glob.glob("**/build/test-results/testDebugUnitTest/TEST-*.xml", recursive=True)):
+              try:
+                  root = ET.parse(xf).getroot()
+                  for tc in root.findall("testcase"):
+                      for fl in tc.findall("failure"):
+                          print(f"--- FAIL {tc.attrib.get('classname')}.{tc.attrib.get('name')} ({xf}) ---")
+                          print((fl.text or fl.attrib.get("message", ""))[:3000])
+              except Exception as e:
+                  print(f"(failed reading {xf}: {e})")
+          PY
+              fi
               if [ -f "$LOG" ]; then
                 grep -nE "e: |Error:|ERROR:|FAILURE:|FAILED|Exception|Unresolved reference|incompatible|minCompileSdk|Manifest merger|metadata" "$LOG" | head -n 60 || tail -n 40 "$LOG"
                 if [ "$NAME" = "aboutlibraries" ]; then

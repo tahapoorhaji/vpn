@@ -6,6 +6,8 @@ import androidx.compose.animation.core.SpringSpec
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.CornerBasedShape
+import androidx.compose.foundation.shape.CornerSize
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
@@ -16,8 +18,12 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -25,10 +31,10 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import sv.lib.squircleshape.CornerSmoothing
-import sv.lib.squircleshape.SquircleShape
 
 /**
  * Royal Black-Obsidian (deep volcanic black-violet), Jewel Emerald,
@@ -77,16 +83,127 @@ object VegaColors {
 }
 
 /**
- * Apple G2-continuous curvature Squircle shapes powered by `com.stoyanvuchev:squircle-shape:5.2.1` (MIT).
+ * Zero-dependency, JDK 17 compatible G2-continuous smooth-corner Squircle shape.
+ * Replaces `com.stoyanvuchev:squircle-shape:5.2.1` (which ships Java 21 / classfile v65 bytecode
+ * incompatible with JDK 17 JVM test runners).
+ *
+ * @param smoothing 0f = circular arc (k = 0.5523), 0.48f = Apple-style squircle, 1f = max superellipse.
+ */
+@Immutable
+class VegaSquircleShape(
+    topStart: CornerSize,
+    topEnd: CornerSize,
+    bottomEnd: CornerSize,
+    bottomStart: CornerSize,
+    val smoothing: Float = 0.48f,
+) : CornerBasedShape(
+    topStart = topStart,
+    topEnd = topEnd,
+    bottomEnd = bottomEnd,
+    bottomStart = bottomStart,
+) {
+    constructor(radius: Dp, smoothing: Float = 0.48f) : this(
+        topStart = CornerSize(radius),
+        topEnd = CornerSize(radius),
+        bottomEnd = CornerSize(radius),
+        bottomStart = CornerSize(radius),
+        smoothing = smoothing,
+    )
+
+    constructor(
+        topStart: Dp = 0.dp,
+        topEnd: Dp = 0.dp,
+        bottomEnd: Dp = 0.dp,
+        bottomStart: Dp = 0.dp,
+        smoothing: Float = 0.48f,
+    ) : this(
+        topStart = CornerSize(topStart),
+        topEnd = CornerSize(topEnd),
+        bottomEnd = CornerSize(bottomEnd),
+        bottomStart = CornerSize(bottomStart),
+        smoothing = smoothing,
+    )
+
+    override fun copy(
+        topStart: CornerSize,
+        topEnd: CornerSize,
+        bottomEnd: CornerSize,
+        bottomStart: CornerSize,
+    ): CornerBasedShape = VegaSquircleShape(
+        topStart = topStart,
+        topEnd = topEnd,
+        bottomEnd = bottomEnd,
+        bottomStart = bottomStart,
+        smoothing = smoothing,
+    )
+
+    override fun createOutline(
+        size: Size,
+        topStart: Float,
+        topEnd: Float,
+        bottomEnd: Float,
+        bottomStart: Float,
+        layoutDirection: LayoutDirection,
+    ): Outline {
+        if (size.width <= 0f || size.height <= 0f) {
+            return Outline.Rectangle(Rect.Zero)
+        }
+        val maxR = size.minDimension / 2f
+        val isRtl = layoutDirection == LayoutDirection.Rtl
+        val tl = (if (isRtl) topEnd else topStart).coerceIn(0f, maxR)
+        val tr = (if (isRtl) topStart else topEnd).coerceIn(0f, maxR)
+        val br = (if (isRtl) bottomStart else bottomEnd).coerceIn(0f, maxR)
+        val bl = (if (isRtl) bottomEnd else bottomStart).coerceIn(0f, maxR)
+        val handleFactor = 0.44771525f * (1f - smoothing.coerceIn(0f, 1f))
+        val w = size.width
+        val h = size.height
+
+        val path = Path().apply {
+            moveTo(tl, 0f)
+            lineTo(w - tr, 0f)
+            cubicTo(w - tr * handleFactor, 0f, w, tr * handleFactor, w, tr)
+            lineTo(w, h - br)
+            cubicTo(w, h - br * handleFactor, w - br * handleFactor, h, w - br, h)
+            lineTo(bl, h)
+            cubicTo(bl * handleFactor, h, 0f, h - bl * handleFactor, 0f, h - bl)
+            lineTo(0f, tl)
+            cubicTo(0f, tl * handleFactor, tl * handleFactor, 0f, tl, 0f)
+            close()
+        }
+        return Outline.Generic(path)
+    }
+
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is VegaSquircleShape) return false
+        return topStart == other.topStart &&
+            topEnd == other.topEnd &&
+            bottomEnd == other.bottomEnd &&
+            bottomStart == other.bottomStart &&
+            smoothing == other.smoothing
+    }
+
+    override fun hashCode(): Int {
+        var result = topStart.hashCode()
+        result = 31 * result + topEnd.hashCode()
+        result = 31 * result + bottomEnd.hashCode()
+        result = 31 * result + bottomStart.hashCode()
+        result = 31 * result + smoothing.hashCode()
+        return result
+    }
+}
+
+/**
+ * Apple-style smooth-corner Squircle shape tokens (zero external deps, JDK 17 safe).
  */
 object VegaShapes {
-    val card: Shape = SquircleShape(radius = 22.dp, smoothing = CornerSmoothing.Medium)
-    val container: Shape = SquircleShape(radius = 20.dp, smoothing = CornerSmoothing.Medium)
-    val button: Shape = SquircleShape(radius = 16.dp, smoothing = CornerSmoothing.Medium)
-    val chip: Shape = SquircleShape(radius = 12.dp, smoothing = CornerSmoothing.Medium)
-    val dialog: Shape = SquircleShape(radius = 24.dp, smoothing = CornerSmoothing.Medium)
-    val sheet: Shape = SquircleShape(topStart = 28.dp, topEnd = 28.dp, smoothing = CornerSmoothing.Medium)
-    val navBar: Shape = SquircleShape(radius = 26.dp, smoothing = CornerSmoothing.Medium)
+    val card: Shape = VegaSquircleShape(radius = 22.dp)
+    val container: Shape = VegaSquircleShape(radius = 20.dp)
+    val button: Shape = VegaSquircleShape(radius = 16.dp)
+    val chip: Shape = VegaSquircleShape(radius = 12.dp)
+    val dialog: Shape = VegaSquircleShape(radius = 24.dp)
+    val sheet: Shape = VegaSquircleShape(topStart = 28.dp, topEnd = 28.dp)
+    val navBar: Shape = VegaSquircleShape(radius = 26.dp)
     val pill: Shape = CircleShape
 }
 

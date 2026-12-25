@@ -52,7 +52,6 @@
 -keep class com.dokar.sonner.** { *; }
 -keep class com.valentinilk.shimmer.** { *; }
 -keep class sh.calvin.reorderable.** { *; }
--keep class sv.lib.squircleshape.** { *; }
 -keep class androidx.core.splashscreen.** { *; }
 
 # Native JNI Bridges (libbox, libawg-go, libvega_openvpn3, libhev-socks5-tunnel)

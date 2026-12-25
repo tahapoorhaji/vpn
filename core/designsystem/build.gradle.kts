@@ -48,7 +48,6 @@ dependencies {
     api(libs.compose.unstyled)
     api(libs.compose.shimmer)
     api(libs.sonner)
-    api(libs.squircle.shape)
     api(libs.androidx.core.ktx)
     debugImplementation(libs.androidx.compose.ui.tooling)
 }
