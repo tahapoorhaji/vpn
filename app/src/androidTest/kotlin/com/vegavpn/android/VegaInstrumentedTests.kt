@@ -142,18 +142,12 @@ class VegaInstrumentedTests {
         composeRule.onNodeWithText("10.0M/s", substring = true).assertIsDisplayed()
     }
 
-    @dagger.hilt.EntryPoint
-    @dagger.hilt.InstallIn(dagger.hilt.components.SingletonComponent::class)
-    interface TestDatabaseEntryPoint {
-        fun database(): VegaDatabase
-    }
-
     @Test
     fun hiltVegaDatabase_realOnOpenCallbackAndDaoQuery_zeroCrash() = runBlocking {
         val ctx = ApplicationProvider.getApplicationContext<Context>()
         val db = dagger.hilt.android.EntryPointAccessors
-            .fromApplication(ctx, TestDatabaseEntryPoint::class.java)
-            .database()
+            .fromApplication(ctx, VegaDatabaseEntryPoint::class.java)
+            .vegaDatabase()
         // Executes real SQLCipher + DatabaseModule.onOpen (PRAGMA foreign_keys & secure_delete)
         val servers = db.serverDao().observeDeviceWideVpnServers().first()
         assertTrue("Real Hilt VegaDatabase query succeeded (${servers.size} rows)", servers.size >= 0)

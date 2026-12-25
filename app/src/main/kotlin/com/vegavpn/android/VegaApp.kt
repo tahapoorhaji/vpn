@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.Context
 import android.os.StrictMode
 import android.util.Log
+import com.vegavpn.core.database.VegaDatabase
 import com.vegavpn.core.diagnostics.OfflineCrashRecorder
 import com.vegavpn.core.diagnostics.VegaLogBuffer
 import com.vegavpn.core.model.EngineId
@@ -16,6 +17,7 @@ import com.vegavpn.engine.xray.XrayEngine
 import dagger.MapKey
 import dagger.Module
 import dagger.Provides
+import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
 import dagger.hilt.android.HiltAndroidApp
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -57,6 +59,12 @@ class VegaApp : Application() {
         // Zero heavy VPN engine initialization in Application.onCreate().
         // All 5 native VPN engines remain 0% CPU / 0 resident child processes until requested.
     }
+}
+
+@EntryPoint
+@InstallIn(SingletonComponent::class)
+interface VegaDatabaseEntryPoint {
+    fun vegaDatabase(): VegaDatabase
 }
 
 @MapKey
