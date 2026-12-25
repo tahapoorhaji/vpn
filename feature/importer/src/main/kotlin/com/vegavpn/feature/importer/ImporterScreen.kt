@@ -30,6 +30,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -203,12 +204,28 @@ class ImporterViewModel @Inject constructor(
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun ImporterScreen(viewModel: ImporterViewModel = hiltViewModel()) {
+fun ImporterScreen(
+    onImportSuccess: () -> Unit = {},
+    viewModel: ImporterViewModel = hiltViewModel(),
+) {
     val context = LocalContext.current
     val toaster = LocalVegaToaster.current
     val isBusy by viewModel.isBusy.collectAsStateWithLifecycle()
     val report by viewModel.report.collectAsStateWithLifecycle()
     val clipboardEmptyMsg = stringResource(DsR.string.toast_clipboard_empty)
+    val importedToastFmt = stringResource(DsR.string.import_success_toast)
+
+    LaunchedEffect(report) {
+        val rep = report ?: return@LaunchedEffect
+        val added = rep.importedCount + rep.updatedCount
+        if (added > 0) {
+            toaster?.showVegaToast(importedToastFmt.format(added), ToastType.Success)
+            kotlinx.coroutines.delay(550L)
+            onImportSuccess()
+        } else if (rep.failedCount > 0) {
+            toaster?.showVegaToast(rep.items.firstOrNull()?.message ?: "Import failed", ToastType.Error)
+        }
+    }
 
     var rawInput by remember { mutableStateOf("") }
     var subName by remember { mutableStateOf("") }
@@ -358,14 +375,13 @@ fun ImporterScreen(viewModel: ImporterViewModel = hiltViewModel()) {
             }
             Spacer(Modifier.height(10.dp))
             VegaSecondaryButton(
-                text = stringResource(DsR.string.import_sub_submit),
+                text = stringResource(if (isBusy) DsR.string.import_busy else DsR.string.import_sub_submit),
                 icon = VegaIcons.CloudSync,
                 enabled = !isBusy && subUrl.startsWith("http"),
                 onClick = { viewModel.importSubscription(subName, subUrl) },
+                modifier = Modifier.fillMaxWidth(),
             )
         }
-
-        VegaStateBanner(message = stringResource(DsR.string.arman_disclaimer), isError = false, isWarning = true)
 
         if (isBusy) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {

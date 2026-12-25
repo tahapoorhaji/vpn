@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -30,8 +31,10 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import com.composeunstyled.rememberDialogState
+import com.dokar.sonner.ToastType
 import com.vegavpn.core.database.VegaRepositories
 import com.vegavpn.core.designsystem.LocalVegaColors
+import com.vegavpn.core.designsystem.LocalVegaToaster
 import com.vegavpn.core.designsystem.MonoMetricText
 import com.vegavpn.core.designsystem.R as DsR
 import com.vegavpn.core.designsystem.TitaniumCard
@@ -47,6 +50,8 @@ import com.vegavpn.core.designsystem.VegaSecondaryButton
 import com.vegavpn.core.designsystem.VegaSectionHeader
 import com.vegavpn.core.designsystem.VegaTextField
 import com.vegavpn.core.designsystem.VegaTokens
+import com.vegavpn.core.designsystem.showVegaToast
+import com.vegavpn.core.designsystem.vegaFadingEdges
 import com.vegavpn.core.model.CredentialKind
 import com.vegavpn.core.model.CredentialProfileMeta
 import com.vegavpn.core.model.EngineId
@@ -92,6 +97,9 @@ class VaultViewModel @Inject constructor(
 @Composable
 fun VaultScreen(viewModel: VaultViewModel = hiltViewModel()) {
     val creds by viewModel.credentials.collectAsStateWithLifecycle()
+    val toaster = LocalVegaToaster.current
+    val savedMsg = stringResource(DsR.string.details_saved)
+    val listState = rememberLazyListState()
     var label by remember { mutableStateOf("") }
     var username by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
@@ -139,8 +147,10 @@ fun VaultScreen(viewModel: VaultViewModel = hiltViewModel()) {
 
     VegaScreenScaffold {
     LazyColumn(
+        state = listState,
         modifier = Modifier
             .fillMaxSize()
+            .vegaFadingEdges(listState)
             .padding(horizontal = VegaTokens.SpaceLg),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
@@ -196,6 +206,7 @@ fun VaultScreen(viewModel: VaultViewModel = hiltViewModel()) {
                         label = ""
                         username = ""
                         password = ""
+                        toaster?.showVegaToast(savedMsg, ToastType.Success)
                     },
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -211,7 +222,7 @@ fun VaultScreen(viewModel: VaultViewModel = hiltViewModel()) {
             }
         }
         items(creds, key = { it.id }) { meta ->
-            TitaniumCard(modifier = Modifier.fillMaxWidth()) {
+            TitaniumCard(modifier = Modifier.fillMaxWidth().animateItem()) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,

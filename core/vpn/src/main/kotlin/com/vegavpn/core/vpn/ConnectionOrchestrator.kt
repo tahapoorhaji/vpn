@@ -203,6 +203,8 @@ class ConnectionOrchestrator @Inject constructor(
         profile: NormalizedServerProfile,
         smartProfile: SmartConnectProfileType?,
         enableKillSwitchDuringSwitch: Boolean,
+        forcedEngineId: EngineId? = null,
+        allowFallback: Boolean = true,
     ): Result<ActiveSessionInfo> {
         val settings = settingsRepository.current()
         if (profile.isMissingCredentials) {
@@ -214,7 +216,7 @@ class ConnectionOrchestrator @Inject constructor(
             _connectionState.value = ConnectionState.Error(err)
             return Result.failure(IllegalStateException(err.message))
         }
-        val effectiveEngineId = resolveEffectiveEngine(profile)
+        val effectiveEngineId = forcedEngineId ?: resolveEffectiveEngine(profile)
         val engine = engines[effectiveEngineId]
         if (engine == null) {
             val err = VegaError(
@@ -225,6 +227,10 @@ class ConnectionOrchestrator @Inject constructor(
             _connectionState.value = ConnectionState.Error(err)
             return Result.failure(IllegalStateException(err.message))
         }
+        val fallbackEngineId = if (allowFallback) resolveFallbackEngine(effectiveEngineId, profile) else null
+
+        // Remember user's selected server immediately so Dashboard displays it even before first verified connect.
+        runCatching { settingsRepository.update { it.copy(lastSelectedServerId = profile.id) } }
 
         // Strict mutual exclusion: tear down previous engine completely BEFORE starting the next
         if (activeEngine != null) {
@@ -233,17 +239,19 @@ class ConnectionOrchestrator @Inject constructor(
 
         // Start foreground VegaVpnService & await binder/interface readiness
         ensureServiceRunning().getOrElse { e ->
-            val err = VegaError(ErrorCode.TUN_CREATE_FAILED, "Failed to start VPN foreground service", e.message, profile.engineId)
+            val root = unwrapRootError(e)
+            val err = VegaError(ErrorCode.TUN_CREATE_FAILED, "Failed to start VPN foreground service: ${describeError(root)}", root::class.java.simpleName, effectiveEngineId)
+            logBuffer.e(TAG, err.message, root)
             _connectionState.value = ConnectionState.Error(err)
-            return Result.failure(e)
+            return Result.failure(root)
         }
         val tun = tunProvider ?: run {
-            val err = VegaError(ErrorCode.TUN_CREATE_FAILED, "VpnService TUN provider unavailable", engineId = profile.engineId)
+            val err = VegaError(ErrorCode.TUN_CREATE_FAILED, "VpnService TUN provider unavailable", engineId = effectiveEngineId)
             _connectionState.value = ConnectionState.Error(err)
             return Result.failure(IllegalStateException(err.message))
         }
         val protector = socketProtector ?: run {
-            val err = VegaError(ErrorCode.TUN_CREATE_FAILED, "Socket protector unavailable", engineId = profile.engineId)
+            val err = VegaError(ErrorCode.TUN_CREATE_FAILED, "Socket protector unavailable", engineId = effectiveEngineId)
             _connectionState.value = ConnectionState.Error(err)
             return Result.failure(IllegalStateException(err.message))
         }
@@ -270,15 +278,21 @@ class ConnectionOrchestrator @Inject constructor(
             },
         )
         engine.initialize(initCtx).getOrElse { e ->
+            val root = unwrapRootError(e)
+            val reason = describeError(root)
+            logBuffer.e(TAG, "${effectiveEngineId.shortLabel} init failed: $reason", root)
+            if (fallbackEngineId != null && engines.containsKey(fallbackEngineId)) {
+                logBuffer.w(TAG, "Falling back from ${effectiveEngineId.shortLabel} to ${fallbackEngineId.shortLabel} after init error")
+                return connectInternal(profile, smartProfile, enableKillSwitchDuringSwitch, forcedEngineId = fallbackEngineId, allowFallback = false)
+            }
             val err = VegaError(
                 ErrorCode.ENGINE_INIT_FAILED,
-                "${profile.engineId.shortLabel} initialization failed: ${e.message}",
-                e::class.java.simpleName,
-                profile.engineId,
+                "${effectiveEngineId.shortLabel}: $reason",
+                root::class.java.simpleName,
+                effectiveEngineId,
             )
-            logBuffer.e(TAG, err.message, e)
             _connectionState.value = ConnectionState.Error(err)
-            return Result.failure(e)
+            return Result.failure(root)
         }
 
         val sessionId = UUID.randomUUID().toString()
@@ -292,16 +306,22 @@ class ConnectionOrchestrator @Inject constructor(
         )
 
         val handle = engine.startConnection(req, tun, protector).getOrElse { e ->
+            val root = unwrapRootError(e)
+            val reason = describeError(root)
+            logBuffer.e(TAG, "Start failed on ${effectiveEngineId.shortLabel}: $reason")
+            if (fallbackEngineId != null && engines.containsKey(fallbackEngineId)) {
+                logBuffer.w(TAG, "Falling back from ${effectiveEngineId.shortLabel} to ${fallbackEngineId.shortLabel} after start error")
+                return connectInternal(profile, smartProfile, enableKillSwitchDuringSwitch, forcedEngineId = fallbackEngineId, allowFallback = false)
+            }
             val code = when {
-                e.message?.contains("auth", ignoreCase = true) == true -> ErrorCode.AUTH_FAILED
-                e.message?.contains("quota", ignoreCase = true) == true -> ErrorCode.QUOTA_EXCEEDED
+                reason.contains("auth", ignoreCase = true) || reason.contains("sign in", ignoreCase = true) -> ErrorCode.AUTH_FAILED
+                reason.contains("quota", ignoreCase = true) -> ErrorCode.QUOTA_EXCEEDED
                 else -> ErrorCode.TUN_CREATE_FAILED
             }
-            val err = VegaError(code, e.message ?: "Connection failed", engineId = profile.engineId)
-            logBuffer.e(TAG, "Start failed on ${profile.engineId.shortLabel}: ${err.message}")
+            val err = VegaError(code, "${effectiveEngineId.shortLabel}: $reason", root::class.java.simpleName, effectiveEngineId)
             if (!settings.killSwitchEnabled) serviceRef?.releaseAndStopForeground()
             _connectionState.value = ConnectionState.Error(err)
-            return Result.failure(e)
+            return Result.failure(root)
         }
 
         activeEngine = engine
@@ -315,6 +335,10 @@ class ConnectionOrchestrator @Inject constructor(
             repos.setVerificationState(profile.id, com.vegavpn.core.model.ServerVerificationState.PROTOCOL_VALIDATED)
             logBuffer.w(TAG, "Post-connect TUN verification failed for '${profile.name}' via ${effectiveEngineId.shortLabel}")
             disconnectInternal(reason = "verification_failed", keepBlackhole = false)
+            if (fallbackEngineId != null && settings.autoFailoverEnabled && engines.containsKey(fallbackEngineId)) {
+                logBuffer.w(TAG, "Retrying '${profile.name}' via fallback engine ${fallbackEngineId.shortLabel}")
+                return connectInternal(profile, smartProfile, enableKillSwitchDuringSwitch, forcedEngineId = fallbackEngineId, allowFallback = false)
+            }
             val err = VegaError(
                 ErrorCode.TUN_VERIFICATION_FAILED,
                 "Tunnel opened via ${effectiveEngineId.shortLabel} but HTTPS 204 traffic verification failed.",
@@ -341,7 +365,12 @@ class ConnectionOrchestrator @Inject constructor(
             ipv6Blocked = !handle.hasIpv6 && settings.blockIpv6OnIpv4Only,
         )
         repos.markConnected(profile.id)
-        settingsRepository.update { it.copy(lastSelectedServerId = profile.id) }
+        settingsRepository.update {
+            it.copy(
+                lastSelectedServerId = profile.id,
+                lastConnectedServerId = profile.id,
+            )
+        }
         _connectionState.value = ConnectionState.Connected(session)
         startTrafficCollector(engine, profile.name)
         serviceRef?.updateForegroundNotification(
@@ -361,11 +390,48 @@ class ConnectionOrchestrator @Inject constructor(
             return when (profile.preferredEngineOverride) {
                 com.vegavpn.core.model.EngineOverrideMode.SING_BOX -> EngineId.SING_BOX
                 com.vegavpn.core.model.EngineOverrideMode.XRAY ->
-                    if (profile.protocol == com.vegavpn.core.model.ProtocolType.VLESS) EngineId.XRAY else profile.engineId
+                    if (isXrayCompatible(profile.protocol)) EngineId.XRAY else profile.engineId
                 com.vegavpn.core.model.EngineOverrideMode.AUTO -> profile.engineId
             }
         }
         return profile.engineId
+    }
+
+    private fun resolveFallbackEngine(current: EngineId, profile: NormalizedServerProfile): EngineId? {
+        if (!isXrayCompatible(profile.protocol)) return null
+        return when (current) {
+            EngineId.SING_BOX -> EngineId.XRAY
+            EngineId.XRAY -> EngineId.SING_BOX
+            else -> null
+        }
+    }
+
+    private fun isXrayCompatible(protocol: com.vegavpn.core.model.ProtocolType): Boolean = when (protocol) {
+        com.vegavpn.core.model.ProtocolType.VLESS,
+        com.vegavpn.core.model.ProtocolType.VMESS,
+        com.vegavpn.core.model.ProtocolType.TROJAN,
+        com.vegavpn.core.model.ProtocolType.SHADOWSOCKS,
+        com.vegavpn.core.model.ProtocolType.SHADOWSOCKS_2022,
+        -> true
+        else -> false
+    }
+
+    private fun unwrapRootError(error: Throwable): Throwable {
+        var cur: Throwable = error
+        repeat(6) {
+            val next = when (cur) {
+                is java.lang.reflect.InvocationTargetException -> cur.targetException ?: cur.cause
+                is java.lang.reflect.UndeclaredThrowableException -> cur.undeclaredThrowable ?: cur.cause
+                else -> if (cur.message.isNullOrBlank()) cur.cause else null
+            } ?: return cur
+            cur = next
+        }
+        return cur
+    }
+
+    private fun describeError(error: Throwable): String {
+        val msg = error.message?.trim().orEmpty()
+        return if (msg.isNotEmpty()) msg else error::class.java.simpleName
     }
 
     /**

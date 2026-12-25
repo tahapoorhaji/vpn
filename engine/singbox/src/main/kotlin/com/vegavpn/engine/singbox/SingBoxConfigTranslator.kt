@@ -48,7 +48,8 @@ object SingBoxConfigTranslator {
         rawConfig: String,
         protocol: ProtocolType,
         settings: UserSettings,
-        mtu: Int = 9000,
+        mtu: Int = 1400,
+        cacheFilePath: String? = null,
     ): String {
         val trimmed = rawConfig.trim()
         if (trimmed.startsWith("{")) {
@@ -73,7 +74,7 @@ object SingBoxConfigTranslator {
             settings.preferIpv4Dns -> "prefer_ipv4"
             else -> "prefer_ipv6"
         }
-        val tunMtu = if (mtu in 1280..9000) mtu else 9000
+        val tunMtu = if (mtu in 1280..9000) mtu else 1400
 
         val root = buildJsonObject {
             putJsonObject("log") {
@@ -83,6 +84,9 @@ object SingBoxConfigTranslator {
             putJsonObject("experimental") {
                 putJsonObject("cache_file") {
                     put("enabled", true)
+                    if (!cacheFilePath.isNullOrBlank()) {
+                        put("path", cacheFilePath)
+                    }
                     put("store_dns", true)
                     put("store_fakeip", settings.fakeIpEnabled)
                 }
@@ -218,19 +222,25 @@ object SingBoxConfigTranslator {
 
     private fun buildVlessOutbound(raw: String, fragmentOn: Boolean): JsonObject {
         val uri = URI(raw.replace(" ", "%20"))
+        val host = uri.host?.takeIf { it.isNotBlank() } ?: error("VLESS URI missing host")
         val q = parseQuery(uri.rawQuery)
         val security = q["security"]?.lowercase() ?: "none"
         val transportType = q["type"]?.lowercase() ?: "tcp"
+        if (transportType == "xhttp" || transportType == "splithttp") {
+            throw IllegalArgumentException("XHTTP/SplitHTTP transport requires Xray-core")
+        }
+        val port = if (uri.port > 0) uri.port else if (security == "tls" || security == "reality") 443 else 80
+        val uuid = uri.userInfo?.takeIf { it.isNotBlank() } ?: error("VLESS URI missing UUID")
         return buildJsonObject {
             put("type", "vless")
             put("tag", "proxy")
-            put("server", uri.host)
-            put("server_port", uri.port)
-            put("uuid", uri.userInfo)
+            put("server", host)
+            put("server_port", port)
+            put("uuid", uuid)
             put("domain_resolver", "local-dns")
-            q["flow"]?.takeIf { it.isNotBlank() }?.let { put("flow", it) }
+            q["flow"]?.takeIf { it.isNotBlank() && transportType == "tcp" }?.let { put("flow", it) }
             if (security == "tls" || security == "reality") {
-                put("tls", buildTlsObject(q, uri.host, isReality = security == "reality", fragmentOn = fragmentOn))
+                put("tls", buildTlsObject(q, host, isReality = security == "reality", fragmentOn = fragmentOn))
             }
             buildTransportObject(transportType, q)?.let { put("transport", it) }
         }
@@ -277,16 +287,18 @@ object SingBoxConfigTranslator {
 
     private fun buildTrojanOutbound(raw: String, fragmentOn: Boolean): JsonObject {
         val uri = URI(raw.replace(" ", "%20"))
+        val host = uri.host?.takeIf { it.isNotBlank() } ?: error("Trojan URI missing host")
+        val port = if (uri.port > 0) uri.port else 443
         val q = parseQuery(uri.rawQuery)
         val isReality = q["security"]?.equals("reality", true) == true
         return buildJsonObject {
             put("type", "trojan")
             put("tag", "proxy")
-            put("server", uri.host)
-            put("server_port", uri.port)
-            put("password", uri.userInfo)
+            put("server", host)
+            put("server_port", port)
+            put("password", uri.userInfo.orEmpty())
             put("domain_resolver", "local-dns")
-            put("tls", buildTlsObject(q, uri.host, isReality = isReality, fragmentOn = fragmentOn))
+            put("tls", buildTlsObject(q, host, isReality = isReality, fragmentOn = fragmentOn))
             buildTransportObject(q["type"]?.lowercase() ?: "tcp", q)?.let { put("transport", it) }
         }
     }

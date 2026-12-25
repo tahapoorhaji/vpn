@@ -80,11 +80,14 @@ class ArmanVpnEngine : VpnEngine {
     @Volatile private var workDir: File? = null
     @Volatile private var binaryFile: File? = null
     @Volatile private var process: Process? = null
+    @Volatile private var logFn: ((String, String, String) -> Unit)? = null
+    private val recentOutput = ArrayDeque<String>(40)
 
     fun isBinaryPackaged(): Boolean = binaryFile?.let { it.exists() && it.canExecute() } == true
 
     override suspend fun initialize(context: EngineInitContext): Result<Unit> = withContext(Dispatchers.IO) {
         workDir = context.workingDir
+        logFn = context.logger
         val bin = File(context.appContext.applicationInfo.nativeLibraryDir, BINARY_NAME)
         binaryFile = bin
         if (!bin.exists()) {
@@ -182,11 +185,34 @@ class ArmanVpnEngine : VpnEngine {
             return@withContext Result.failure(err)
         }
         process = proc
+        synchronized(recentOutput) { recentOutput.clear() }
+        Thread {
+            runCatching {
+                proc.inputStream.bufferedReader().useLines { lines ->
+                    lines.forEach { line ->
+                        val clean = line.trim()
+                        if (clean.isNotEmpty()) {
+                            synchronized(recentOutput) {
+                                if (recentOutput.size >= 40) recentOutput.removeFirst()
+                                recentOutput.addLast(clean)
+                            }
+                            logFn?.invoke("D", "arman", clean)
+                        }
+                    }
+                }
+            }
+        }.apply { isDaemon = true; name = "vega-arman-log" }.start()
 
-        if (!waitForLoopbackPort(localPort, timeoutMs = 6000L)) {
+        if (!waitForLoopbackPort(localPort, timeoutMs = 12_000L)) {
+            val tailErr = synchronized(recentOutput) { recentOutput.takeLast(3).joinToString(" | ") }
             stopConnection()
-            val err = IllegalStateException("Arman core did not bind loopback SOCKS5 port 127.0.0.1:$localPort (check Mozilla Account auth or network).")
-            _statusFlow.value = EngineRuntimeStatus(id, EngineRuntimeStatus.Phase.ERROR, error = VegaError(ErrorCode.AUTH_FAILED, err.message!!, engineId = id))
+            val detail = if (tailErr.isNotBlank()) {
+                "Firefox relay failed: $tailErr"
+            } else {
+                "Firefox relay did not start on 127.0.0.1:$localPort (check sign-in or internet connection)."
+            }
+            val err = IllegalStateException(detail)
+            _statusFlow.value = EngineRuntimeStatus(id, EngineRuntimeStatus.Phase.ERROR, error = VegaError(ErrorCode.AUTH_FAILED, detail, engineId = id))
             return@withContext Result.failure(err)
         }
 

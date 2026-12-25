@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -28,6 +29,7 @@ import com.vegavpn.core.designsystem.VegaScreenScaffold
 import com.vegavpn.core.designsystem.VegaSectionHeader
 import com.vegavpn.core.designsystem.VegaTextButton
 import com.vegavpn.core.designsystem.VegaTokens
+import com.vegavpn.core.designsystem.vegaFadingEdges
 import com.vegavpn.core.model.ConnectionHistoryEntry
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.collections.immutable.ImmutableList
@@ -59,12 +61,15 @@ class HistoryViewModel @Inject constructor(
 @Composable
 fun ConnectionHistoryScreen(viewModel: HistoryViewModel = hiltViewModel()) {
     val itemsList by viewModel.entries.collectAsStateWithLifecycle()
+    val listState = rememberLazyListState()
     val fmt = remember { SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US) }
 
     VegaScreenScaffold {
         LazyColumn(
+            state = listState,
             modifier = Modifier
                 .fillMaxSize()
+                .vegaFadingEdges(listState)
                 .padding(horizontal = VegaTokens.SpaceLg),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -97,6 +102,7 @@ fun ConnectionHistoryScreen(viewModel: HistoryViewModel = hiltViewModel()) {
             items(itemsList, key = { it.id }) { h ->
                 VegaListItem(
                     title = h.serverName,
+                    modifier = Modifier.animateItem(),
                     ltrMeta = "${fmt.format(Date(h.startedAtEpochMs))} · ${h.disconnectReason} · ↓ ${h.rxBytes / 1024} KB · ↑ ${h.txBytes / 1024} KB",
                     trailing = { EngineBadge(h.engineId) },
                 )

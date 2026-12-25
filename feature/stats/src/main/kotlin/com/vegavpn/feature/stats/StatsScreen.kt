@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -50,6 +51,7 @@ import com.vegavpn.core.designsystem.VegaScreenScaffold
 import com.vegavpn.core.designsystem.VegaSectionHeader
 import com.vegavpn.core.designsystem.VegaTextButton
 import com.vegavpn.core.designsystem.VegaTokens
+import com.vegavpn.core.designsystem.vegaFadingEdges
 import com.vegavpn.core.model.ConnectionHistoryEntry
 import com.vegavpn.core.model.TrafficSnapshot
 import com.vegavpn.core.vpn.ConnectionOrchestrator
@@ -133,10 +135,13 @@ fun StatsScreen(viewModel: StatsViewModel = hiltViewModel()) {
         LineCartesianLayer.rememberLine(LineCartesianLayer.LineFill.single(Fill(VegaColors.CyanAccent))),
     )
 
+    val listState = rememberLazyListState()
     VegaScreenScaffold {
         LazyColumn(
+            state = listState,
             modifier = Modifier
                 .fillMaxSize()
+                .vegaFadingEdges(listState)
                 .padding(horizontal = VegaTokens.SpaceLg),
             verticalArrangement = Arrangement.spacedBy(VegaTokens.SpaceMd),
         ) {

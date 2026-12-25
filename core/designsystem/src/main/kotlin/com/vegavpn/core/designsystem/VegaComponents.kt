@@ -6,6 +6,7 @@ import android.text.BidiFormatter
 import androidx.annotation.RequiresApi
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
@@ -27,11 +28,13 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -69,10 +72,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.SolidColor
@@ -140,7 +146,7 @@ object VegaTokens {
  */
 fun Modifier.vegaPressScale(
     enabled: Boolean = true,
-    targetScale: Float = 0.965f,
+    targetScale: Float = 0.96f,
     interactionSource: MutableInteractionSource? = null,
 ): Modifier = composed {
     if (!enabled || LocalVegaReducedMotion.current) return@composed this
@@ -154,6 +160,178 @@ fun Modifier.vegaPressScale(
     graphicsLayer {
         scaleX = scale
         scaleY = scale
+    }
+}
+
+/**
+ * RTL-aware smooth GPU fading edges for horizontal scroll containers (`ScrollState`).
+ * Uses `CompositingStrategy.Offscreen` + `BlendMode.DstIn` so content gracefully dissolves
+ * into ANY background surface without harsh clipping.
+ */
+fun Modifier.vegaHorizontalFadingEdges(
+    scrollState: ScrollState,
+    edgeWidth: Dp = 24.dp,
+): Modifier = composed {
+    val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val fadeStart = scrollState.canScrollBackward
+    val fadeEnd = scrollState.canScrollForward
+    if (!fadeStart && !fadeEnd) return@composed this
+    this
+        .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+        .drawWithContent {
+            drawContent()
+            val edgePx = edgeWidth.toPx().coerceAtMost(size.width / 2f)
+            if (edgePx <= 0f) return@drawWithContent
+            val fadeLeft = if (isRtl) fadeEnd else fadeStart
+            val fadeRight = if (isRtl) fadeStart else fadeEnd
+            if (fadeLeft) {
+                drawRect(
+                    brush = Brush.horizontalGradient(
+                        0f to Color.Transparent,
+                        1f to Color.Black,
+                        startX = 0f,
+                        endX = edgePx,
+                    ),
+                    size = Size(edgePx, size.height),
+                    blendMode = BlendMode.DstIn,
+                )
+            }
+            if (fadeRight) {
+                drawRect(
+                    brush = Brush.horizontalGradient(
+                        0f to Color.Black,
+                        1f to Color.Transparent,
+                        startX = size.width - edgePx,
+                        endX = size.width,
+                    ),
+                    topLeft = Offset(size.width - edgePx, 0f),
+                    size = Size(edgePx, size.height),
+                    blendMode = BlendMode.DstIn,
+                )
+            }
+        }
+}
+
+/**
+ * Smooth GPU fading edges for vertical `ScrollState` containers.
+ */
+fun Modifier.vegaVerticalFadingEdges(
+    scrollState: ScrollState,
+    edgeHeight: Dp = 20.dp,
+): Modifier = composed {
+    val fadeTop = scrollState.canScrollBackward
+    val fadeBottom = scrollState.canScrollForward
+    if (!fadeTop && !fadeBottom) return@composed this
+    this
+        .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+        .drawWithContent {
+            drawContent()
+            val edgePx = edgeHeight.toPx().coerceAtMost(size.height / 2f)
+            if (edgePx <= 0f) return@drawWithContent
+            if (fadeTop) {
+                drawRect(
+                    brush = Brush.verticalGradient(
+                        0f to Color.Transparent,
+                        1f to Color.Black,
+                        startY = 0f,
+                        endY = edgePx,
+                    ),
+                    size = Size(size.width, edgePx),
+                    blendMode = BlendMode.DstIn,
+                )
+            }
+            if (fadeBottom) {
+                drawRect(
+                    brush = Brush.verticalGradient(
+                        0f to Color.Black,
+                        1f to Color.Transparent,
+                        startY = size.height - edgePx,
+                        endY = size.height,
+                    ),
+                    topLeft = Offset(0f, size.height - edgePx),
+                    size = Size(size.width, edgePx),
+                    blendMode = BlendMode.DstIn,
+                )
+            }
+        }
+}
+
+/**
+ * Smooth GPU fading edges for vertical `LazyListState` lists.
+ */
+fun Modifier.vegaFadingEdges(
+    listState: LazyListState,
+    edgeHeight: Dp = 20.dp,
+): Modifier = composed {
+    val fadeTop = listState.canScrollBackward
+    val fadeBottom = listState.canScrollForward
+    if (!fadeTop && !fadeBottom) return@composed this
+    this
+        .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+        .drawWithContent {
+            drawContent()
+            val edgePx = edgeHeight.toPx().coerceAtMost(size.height / 2f)
+            if (edgePx <= 0f) return@drawWithContent
+            if (fadeTop) {
+                drawRect(
+                    brush = Brush.verticalGradient(
+                        0f to Color.Transparent,
+                        1f to Color.Black,
+                        startY = 0f,
+                        endY = edgePx,
+                    ),
+                    size = Size(size.width, edgePx),
+                    blendMode = BlendMode.DstIn,
+                )
+            }
+            if (fadeBottom) {
+                drawRect(
+                    brush = Brush.verticalGradient(
+                        0f to Color.Black,
+                        1f to Color.Transparent,
+                        startY = size.height - edgePx,
+                        endY = size.height,
+                    ),
+                    topLeft = Offset(0f, size.height - edgePx),
+                    size = Size(size.width, edgePx),
+                    blendMode = BlendMode.DstIn,
+                )
+            }
+        }
+}
+
+/**
+ * Animated numeric/metric counter with smooth vertical slide + fade transition.
+ * Automatically degrades to instant swap when Reduced Motion is active.
+ */
+@Composable
+fun VegaAnimatedCounter(
+    text: String,
+    modifier: Modifier = Modifier,
+    color: Color = MaterialTheme.colorScheme.onSurface,
+    fontSizeSp: Float = 12f,
+    fontWeight: FontWeight = FontWeight.SemiBold,
+) {
+    val reducedMotion = LocalVegaReducedMotion.current
+    AnimatedContent(
+        targetState = text,
+        transitionSpec = {
+            if (reducedMotion) {
+                fadeIn(tween(0)) togetherWith fadeOut(tween(0))
+            } else {
+                (slideInVertically(tween(180)) { it / 2 } + fadeIn(tween(160))) togetherWith
+                    (slideOutVertically(tween(140)) { -it / 2 } + fadeOut(tween(120)))
+            }
+        },
+        modifier = modifier,
+        label = "vegaCounter",
+    ) { value ->
+        MonoMetricText(
+            text = value,
+            color = color,
+            fontSizeSp = fontSizeSp,
+            fontWeight = fontWeight,
+        )
     }
 }
 
@@ -257,8 +435,8 @@ fun VegaSectionHeader(
 }
 
 /**
- * Royal Obsidian & subtle Champagne-Gold continuous-squircle card.
- * Uses pure elevation steps + `0.75.dp` metallic hairline — ZERO scrolling blur lag.
+ * Frosted-glass Obsidian & Emerald continuous-squircle card.
+ * Uses pure translucent surface steps + `0.75.dp` top-edge sheen hairline — ZERO scrolling blur lag.
  */
 @Composable
 fun TitaniumCard(
@@ -270,11 +448,12 @@ fun TitaniumCard(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val ext = LocalVegaColors.current
-    val bg = if (elevated) ext.elevatedSurface else MaterialTheme.colorScheme.surface
+    val baseBg = if (elevated) ext.elevatedSurface else MaterialTheme.colorScheme.surface
+    val bg = if (ext.isDark) baseBg.copy(alpha = 0.86f) else baseBg.copy(alpha = 0.96f)
     val border = if (hero || accentBorder != null) {
         BorderStroke(VegaTokens.HairlineWidth, ext.heroBorderBrush(accentBorder))
     } else {
-        BorderStroke(VegaTokens.HairlineWidth, ext.hairline)
+        BorderStroke(VegaTokens.HairlineWidth, ext.heroBorderBrush(null))
     }
     val shape = VegaShapes.card
     val interaction = remember { MutableInteractionSource() }
@@ -342,8 +521,8 @@ fun VegaGroupedSection(
         Surface(
             modifier = Modifier.fillMaxWidth(),
             shape = VegaShapes.container,
-            color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(VegaTokens.HairlineWidth, ext.hairline),
+            color = if (ext.isDark) MaterialTheme.colorScheme.surface.copy(alpha = 0.86f) else MaterialTheme.colorScheme.surface,
+            border = BorderStroke(VegaTokens.HairlineWidth, ext.heroBorderBrush(null)),
         ) {
             Column(content = content)
         }
@@ -812,9 +991,9 @@ fun VegaFloatingActionButton(
         },
         interactionSource = interaction,
         shape = VegaShapes.button,
-        color = VegaColors.OceanCyan,
-        contentColor = Color(0xFF041423),
-        border = BorderStroke(VegaTokens.HairlineWidth, VegaColors.OceanGlow.copy(alpha = 0.45f)),
+        color = VegaColors.EmeraldPulse,
+        contentColor = Color(0xFF022419),
+        border = BorderStroke(VegaTokens.HairlineWidth, VegaColors.EmeraldGlow.copy(alpha = 0.50f)),
         modifier = modifier
             .size(56.dp)
             .vegaPressScale(targetScale = 0.93f, interactionSource = interaction),
@@ -1636,12 +1815,12 @@ fun SmartConnectOrb(
                     center = center,
                 )
 
-                // Clean elevated circular disc
+                // Frosted obsidian-emerald circular disc
                 drawCircle(
                     brush = Brush.verticalGradient(
                         colors = listOf(
-                            if (ext.isDark) Color(0xFF1A2540) else Color.White,
-                            if (ext.isDark) Color(0xFF101728) else Color(0xFFF0F4FA),
+                            if (ext.isDark) Color(0xFF14241E) else Color.White,
+                            if (ext.isDark) Color(0xFF09110E) else Color(0xFFEAF5F0),
                         ),
                     ),
                     radius = radius * 0.72f,

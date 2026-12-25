@@ -62,6 +62,7 @@ import com.vegavpn.core.designsystem.OrbVisualState
 import com.vegavpn.core.designsystem.R as DsR
 import com.vegavpn.core.designsystem.SmartConnectOrb
 import com.vegavpn.core.designsystem.TitaniumCard
+import com.vegavpn.core.designsystem.VegaAnimatedCounter
 import com.vegavpn.core.designsystem.VegaColors
 import com.vegavpn.core.designsystem.VegaDangerButton
 import com.vegavpn.core.designsystem.VegaEmptyState
@@ -71,15 +72,19 @@ import com.vegavpn.core.designsystem.VegaRingBufferSparkline
 import com.vegavpn.core.designsystem.VegaSecondaryButton
 import com.vegavpn.core.designsystem.VegaShapes
 import com.vegavpn.core.designsystem.VegaStateBanner
+import com.vegavpn.core.designsystem.VegaTabBar
 import com.vegavpn.core.designsystem.VegaTokens
 import com.vegavpn.core.designsystem.VerificationStateBadge
 import com.vegavpn.core.designsystem.copyTextToClipboard
 import com.vegavpn.core.designsystem.showVegaToast
+import com.vegavpn.core.designsystem.vegaHorizontalFadingEdges
+import com.vegavpn.core.designsystem.vegaVerticalFadingEdges
 import com.vegavpn.core.diagnostics.OfflineCrashRecorder
 import com.vegavpn.core.model.ConnectionState
 import com.vegavpn.core.model.EngineId
 import com.vegavpn.core.model.ServerVerificationState
 import com.vegavpn.core.model.SmartConnectProfileType
+import com.vegavpn.core.model.SplitTunnelMode
 import com.vegavpn.core.model.TrafficSnapshot
 import com.vegavpn.core.network.NetworkSnapshot
 import com.vegavpn.core.network.VegaNetworkMonitor
@@ -118,10 +123,12 @@ data class RecentServerCardModel(
 data class DashboardUiState(
     val connectionState: ConnectionState = ConnectionState.Idle,
     val selectedProfile: SmartConnectProfileType = SmartConnectProfileType.AUTO,
+    val splitTunnelMode: SplitTunnelMode = SplitTunnelMode.DISABLED,
     val totalServerCount: Int = 0,
     val killSwitchEnabled: Boolean = true,
     val networkLabel: String = "",
     val networkAvailable: Boolean = true,
+    val activeOrLastServer: RecentServerCardModel? = null,
     val recentVerified: ImmutableList<RecentServerCardModel> = persistentListOf(),
 )
 
@@ -146,18 +153,37 @@ class DashboardViewModel @Inject constructor(
     val uiState: StateFlow<DashboardUiState> = combine(
         orchestrator.connectionState,
         settingsRepository.settingsFlow,
-        repos.observeServerCount(),
-        repos.observeRecentVerified(3),
+        repos.observeVpnServers(),
         networkMonitor.snapshot,
-    ) { conn, settings, count, recents, net: NetworkSnapshot ->
+    ) { conn, settings, allServers, net: NetworkSnapshot ->
+        val recents = allServers
+            .filter { it.lastConnectedAtEpochMs != null }
+            .sortedByDescending { it.lastConnectedAtEpochMs ?: 0L }
+            .take(3)
+        val pinned = allServers.firstOrNull { it.id == settings.lastConnectedServerId }
+            ?: allServers.firstOrNull { it.id == settings.lastSelectedServerId }
+            ?: recents.firstOrNull()
+            ?: allServers.firstOrNull()
+        val mappedPinned = pinned?.let {
+            RecentServerCardModel(
+                id = it.id,
+                name = it.name,
+                host = it.host,
+                engineId = it.engineId,
+                latencyMs = it.lastLatencyMs,
+                verificationState = it.verificationState,
+            )
+        }
         DashboardUiState(
             connectionState = conn,
             selectedProfile = settings.defaultSmartProfile,
-            totalServerCount = count,
+            splitTunnelMode = settings.splitTunnelMode,
+            totalServerCount = allServers.size,
             killSwitchEnabled = settings.killSwitchEnabled,
             networkLabel = if (net.isAvailable) net.transportLabel else "",
             networkAvailable = net.isAvailable,
-            recentVerified = recents.map {
+            activeOrLastServer = mappedPinned,
+            recentVerified = (if (recents.isNotEmpty()) recents else allServers.take(3)).map {
                 RecentServerCardModel(
                     id = it.id,
                     name = it.name,
@@ -178,6 +204,12 @@ class DashboardViewModel @Inject constructor(
     fun selectProfile(profile: SmartConnectProfileType) {
         viewModelScope.launch {
             settingsRepository.update { it.copy(defaultSmartProfile = profile) }
+        }
+    }
+
+    fun setSplitTunnelMode(mode: SplitTunnelMode) {
+        viewModelScope.launch {
+            settingsRepository.update { it.copy(splitTunnelMode = mode) }
         }
     }
 
@@ -212,6 +244,7 @@ class DashboardViewModel @Inject constructor(
 fun DashboardScreen(
     onNavigateImport: () -> Unit,
     onRequestVpnPermission: (onGranted: () -> Unit) -> Unit,
+    onNavigateSettings: () -> Unit = {},
     onRootRecomposeTick: (() -> Unit)? = null,
     viewModel: DashboardViewModel = hiltViewModel(),
 ) {
@@ -253,10 +286,24 @@ fun DashboardScreen(
         stringResource(if (state.networkAvailable) DsR.string.network_checking else DsR.string.network_offline)
     }
 
+    val verticalScrollState = rememberScrollState()
+    val profileScrollState = rememberScrollState()
+    val routingTabs = listOf(
+        stringResource(DsR.string.routing_mode_all),
+        stringResource(DsR.string.routing_mode_selected),
+        stringResource(DsR.string.routing_mode_proxy),
+    )
+    val selectedRoutingIdx = when (state.splitTunnelMode) {
+        SplitTunnelMode.DISABLED -> 0
+        SplitTunnelMode.ALLOW_LIST -> 1
+        SplitTunnelMode.DENY_LIST -> 2
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
+            .vegaVerticalFadingEdges(verticalScrollState, edgeHeight = 16.dp)
+            .verticalScroll(verticalScrollState)
             .padding(horizontal = VegaTokens.SpaceLg, vertical = VegaTokens.SpaceMd),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
@@ -401,11 +448,69 @@ fun DashboardScreen(
                     }
                 }
                 is ConnectionState.Error -> VegaStateBanner(message = conn.error.message, isError = true)
-                else -> Spacer(Modifier.height(8.dp))
+                else -> {
+                    val lastSrv = state.activeOrLastServer
+                    if (lastSrv != null) {
+                        TitaniumCard(
+                            modifier = Modifier.fillMaxWidth(),
+                            onClick = { viewModel.connectRecent(lastSrv.id, onRequestVpnPermission) },
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = stringResource(DsR.string.dashboard_last_server),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = ext.glow,
+                                    )
+                                    Text(
+                                        text = lastSrv.name,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    LtrIsolated {
+                                        Text(
+                                            text = lastSrv.host,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = ext.textMuted,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
+                                Spacer(Modifier.width(8.dp))
+                                EngineBadge(lastSrv.engineId)
+                            }
+                        }
+                    } else {
+                        Spacer(Modifier.height(4.dp))
+                    }
+                }
             }
         }
 
-        Spacer(Modifier.height(14.dp))
+        Spacer(Modifier.height(12.dp))
+
+        // 3-way Routing Mode Selector right on Dashboard (All Apps / Selected Apps / Exclude Selected)
+        VegaTabBar(
+            tabs = routingTabs,
+            selectedIndex = selectedRoutingIdx,
+            onSelect = { idx ->
+                val mode = when (idx) {
+                    1 -> SplitTunnelMode.ALLOW_LIST
+                    2 -> SplitTunnelMode.DENY_LIST
+                    else -> SplitTunnelMode.DISABLED
+                }
+                viewModel.setSplitTunnelMode(mode)
+                if (idx == 1) onNavigateSettings()
+            },
+        )
+
+        Spacer(Modifier.height(12.dp))
 
         val profiles = remember {
             listOf(
@@ -420,7 +525,8 @@ fun DashboardScreen(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
+                .vegaHorizontalFadingEdges(profileScrollState)
+                .horizontalScroll(profileScrollState),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             profiles.forEach { profile ->
@@ -591,7 +697,7 @@ private fun TelemetryTile(
     Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally) {
         Icon(icon, contentDescription = label, tint = tint, modifier = Modifier.size(16.dp))
         Spacer(Modifier.height(4.dp))
-        MonoMetricText(text = value, fontSizeSp = 12f, fontWeight = FontWeight.SemiBold)
+        VegaAnimatedCounter(text = value, fontSizeSp = 12f, fontWeight = FontWeight.SemiBold)
         Text(text = label, style = MaterialTheme.typography.labelSmall, color = LocalVegaColors.current.textMuted, maxLines = 1)
     }
 }

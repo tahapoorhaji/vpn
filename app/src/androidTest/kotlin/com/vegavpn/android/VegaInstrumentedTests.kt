@@ -154,6 +154,57 @@ class VegaInstrumentedTests {
     }
 
     @Test
+    fun singBox_checkConfig_validatesTranslatedVlessConfig() {
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        val workDir = java.io.File(ctx.noBackupFilesDir, "test_sb").apply { mkdirs() }
+        val tmpDir = java.io.File(ctx.cacheDir, "test_sb").apply { mkdirs() }
+        val libbox = Class.forName("io.nekohasekai.libbox.Libbox")
+        val setupOptsClass = Class.forName("io.nekohasekai.libbox.SetupOptions")
+        val opts = setupOptsClass.getDeclaredConstructor().newInstance()
+        setupOptsClass.getMethod("setBasePath", String::class.java).invoke(opts, workDir.absolutePath)
+        setupOptsClass.getMethod("setWorkingPath", String::class.java).invoke(opts, workDir.absolutePath)
+        setupOptsClass.getMethod("setTempPath", String::class.java).invoke(opts, tmpDir.absolutePath)
+        runCatching { setupOptsClass.getMethod("setCommandServerListenPort", Int::class.javaPrimitiveType).invoke(opts, 0) }
+        runCatching { setupOptsClass.getMethod("setCrashReportSource", String::class.java).invoke(opts, "vega-test") }
+        libbox.getMethod("setup", setupOptsClass).invoke(null, opts)
+
+        val testUri = "vless://00000000-0000-4000-8000-000000000001@example.com:443?encryption=none&security=tls&sni=example.com&type=ws&path=%2Fws#test"
+        val cfg = com.vegavpn.engine.singbox.SingBoxConfigTranslator.translateUriToConfig(
+            rawConfig = testUri,
+            protocol = com.vegavpn.core.model.ProtocolType.VLESS,
+            settings = com.vegavpn.core.model.UserSettings(),
+            mtu = 1400,
+            cacheFilePath = java.io.File(workDir, "cache.db").absolutePath,
+        )
+        libbox.getMethod("checkConfig", String::class.java).invoke(null, cfg)
+        assertTrue("sing-box v1.14.10 checkConfig passed", cfg.contains("\"tun\""))
+    }
+
+    @Test
+    fun xrayBinary_configSelfTest_passes() {
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        val bin = java.io.File(ctx.applicationInfo.nativeLibraryDir, com.vegavpn.engine.xray.XrayEngine.BINARY_NAME)
+        assertTrue("libxray_bin.so must exist in nativeLibraryDir", bin.exists())
+        val workDir = java.io.File(ctx.cacheDir, "test_xray").apply { mkdirs() }
+        val cfgFile = java.io.File(workDir, "xray-test.json")
+        val testUri = "vless://00000000-0000-4000-8000-000000000001@example.com:443?encryption=none&security=tls&sni=example.com&type=ws&path=%2Fws#test"
+        cfgFile.writeText(
+            com.vegavpn.engine.xray.XrayConfigTranslator.buildLocalSocksConfig(
+                rawConfig = testUri,
+                localSocksPort = 18089,
+            ),
+        )
+        val proc = ProcessBuilder(bin.absolutePath, "run", "-test", "-c", cfgFile.absolutePath)
+            .directory(workDir)
+            .redirectErrorStream(true)
+            .start()
+        val output = proc.inputStream.bufferedReader().readText()
+        val code = proc.waitFor()
+        cfgFile.delete()
+        assertEquals("Xray config self-test failed (exit=$code):\n$output", 0, code)
+    }
+
+    @Test
     fun mainActivity_coldStartAndFiveSecondStability_zeroCrash() {
         val ctx = ApplicationProvider.getApplicationContext<Context>()
         val recorder = com.vegavpn.core.diagnostics.OfflineCrashRecorder(ctx)

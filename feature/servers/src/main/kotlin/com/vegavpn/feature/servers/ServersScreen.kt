@@ -5,6 +5,7 @@ import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -38,9 +39,11 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
+import com.dokar.sonner.ToastType
 import com.vegavpn.core.database.VegaRepositories
 import com.vegavpn.core.designsystem.EngineBadge
 import com.vegavpn.core.designsystem.LocalVegaColors
+import com.vegavpn.core.designsystem.LocalVegaToaster
 import com.vegavpn.core.designsystem.LtrIsolated
 import com.vegavpn.core.designsystem.MonoMetricText
 import com.vegavpn.core.designsystem.R as DsR
@@ -54,9 +57,13 @@ import com.vegavpn.core.designsystem.VegaIcons
 import com.vegavpn.core.designsystem.VegaScreenScaffold
 import com.vegavpn.core.designsystem.VegaSearchBar
 import com.vegavpn.core.designsystem.VegaSectionHeader
+import com.vegavpn.core.designsystem.VegaSpinner
 import com.vegavpn.core.designsystem.VegaTextButton
 import com.vegavpn.core.designsystem.VegaTokens
 import com.vegavpn.core.designsystem.VerificationStateBadge
+import com.vegavpn.core.designsystem.showVegaToast
+import com.vegavpn.core.designsystem.vegaFadingEdges
+import com.vegavpn.core.designsystem.vegaHorizontalFadingEdges
 import com.vegavpn.core.model.CapabilityFlag
 import com.vegavpn.core.model.ConnectionState
 import com.vegavpn.core.model.EngineId
@@ -88,6 +95,7 @@ data class ServersUiState(
     val favoritesOnly: Boolean = false,
     val selectedEngineFilter: EngineId? = null,
     val sortMode: ServerSortMode = ServerSortMode.LATENCY,
+    val connectingServerId: String? = null,
     val vpnServers: ImmutableList<ServerListItem> = persistentListOf(),
 )
 
@@ -110,6 +118,11 @@ class ServersViewModel @Inject constructor(
         orchestrator.connectionState,
     ) { fp, vpnList, conn ->
         val activeId = (conn as? ConnectionState.Connected)?.session?.serverId
+        val connectingId = when (conn) {
+            is ConnectionState.Connecting -> conn.serverId
+            is ConnectionState.VerifyingTraffic -> conn.serverId
+            else -> null
+        }
         val filteredVpn = vpnList
             .filter { p -> (!fp.favoritesOnly || p.isFavorite) && (fp.engine == null || p.engineId == fp.engine) }
             .let { list ->
@@ -128,6 +141,7 @@ class ServersViewModel @Inject constructor(
             favoritesOnly = fp.favoritesOnly,
             selectedEngineFilter = fp.engine,
             sortMode = fp.sort,
+            connectingServerId = connectingId,
             vpnServers = filteredVpn.map { p ->
                 ServerListItem(
                     id = p.id,
@@ -167,8 +181,17 @@ class ServersViewModel @Inject constructor(
     fun toggleFavorite(id: String, current: Boolean) { viewModelScope.launch { repos.setFavorite(id, !current) } }
     fun reorderFavorites(orderedIds: List<String>) { viewModelScope.launch { repos.reorderFavorites(orderedIds) } }
     fun delete(id: String) { viewModelScope.launch { repos.deleteServer(id) } }
-    fun connect(id: String, requestVpnPermission: (() -> Unit) -> Unit) {
-        requestVpnPermission { viewModelScope.launch { orchestrator.connectServer(id) } }
+    fun connect(
+        id: String,
+        requestVpnPermission: (() -> Unit) -> Unit,
+        onResult: (Boolean, String?) -> Unit = { _, _ -> },
+    ) {
+        requestVpnPermission {
+            viewModelScope.launch {
+                val res = orchestrator.connectServer(id)
+                onResult(res.isSuccess, res.exceptionOrNull()?.message)
+            }
+        }
     }
 }
 
@@ -185,6 +208,10 @@ fun ServersScreen(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val haptics = LocalHapticFeedback.current
+    val toaster = LocalVegaToaster.current
+    val connectedToastFmt = stringResource(DsR.string.servers_connected_toast)
+    val connectingToastFmt = stringResource(DsR.string.servers_connecting_toast)
+    val chipScrollState = rememberScrollState()
 
     var localVpnList by remember(state.vpnServers) { mutableStateOf(state.vpnServers.toList()) }
     val lazyListState = rememberLazyListState()
@@ -237,7 +264,8 @@ fun ServersScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
+                    .vegaHorizontalFadingEdges(chipScrollState)
+                    .horizontalScroll(chipScrollState),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 VegaFilterChip(
@@ -297,7 +325,9 @@ fun ServersScreen(
                 LazyColumn(
                     state = lazyListState,
                     verticalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .vegaFadingEdges(lazyListState),
                 ) {
                     items(
                         items = localVpnList,
@@ -305,25 +335,39 @@ fun ServersScreen(
                         contentType = { it.engineId },
                     ) { item ->
                         ReorderableItem(reorderState, key = item.id) { isDragging ->
+                            val isConnecting = state.connectingServerId == item.id
                             val sharedMod = if (sharedTransitionScope != null && animatedVisibilityScope != null) {
                                 with(sharedTransitionScope) {
                                     Modifier
                                         .fillMaxWidth()
+                                        .animateItem()
                                         .sharedElement(
                                             rememberSharedContentState(key = "server-card-${item.id}"),
                                             animatedVisibilityScope = animatedVisibilityScope,
                                         )
                                 }
                             } else {
-                                Modifier.fillMaxWidth()
+                                Modifier
+                                    .fillMaxWidth()
+                                    .animateItem()
                             }
                             ServerRowCard(
                                 item = item,
                                 isDragging = isDragging,
+                                isConnecting = isConnecting,
                                 dragHandleModifier = if (item.isFavorite) Modifier.draggableHandle() else null,
                                 modifier = sharedMod,
                                 onDetails = { onOpenDetails(item.id) },
-                                onConnect = { viewModel.connect(item.id, onRequestVpnPermission) },
+                                onConnect = {
+                                    toaster?.showVegaToast(connectingToastFmt.format(item.name), ToastType.Normal)
+                                    viewModel.connect(item.id, onRequestVpnPermission) { ok, err ->
+                                        if (ok) {
+                                            toaster?.showVegaToast(connectedToastFmt.format(item.name), ToastType.Success)
+                                        } else if (!err.isNullOrBlank()) {
+                                            toaster?.showVegaToast(err, ToastType.Error)
+                                        }
+                                    }
+                                },
                                 onFavorite = { viewModel.toggleFavorite(item.id, item.isFavorite) },
                                 onDelete = { viewModel.delete(item.id) },
                             )
@@ -340,6 +384,7 @@ fun ServersScreen(
 private fun ServerRowCard(
     item: ServerListItem,
     isDragging: Boolean,
+    isConnecting: Boolean = false,
     dragHandleModifier: Modifier?,
     modifier: Modifier = Modifier,
     onDetails: () -> Unit,
@@ -358,10 +403,11 @@ private fun ServerRowCard(
     )
     TitaniumCard(
         modifier = modifier,
-        elevated = isDragging,
-        hero = item.isActive,
+        elevated = isDragging || isConnecting,
+        hero = item.isActive || isConnecting,
         accentBorder = when {
             isDragging -> ext.accent
+            isConnecting -> ext.glow
             item.isActive -> ext.connected
             else -> null
         },
@@ -417,13 +463,19 @@ private fun ServerRowCard(
                 onClick = onFavorite,
                 size = 34.dp,
             )
-            VegaIconButton(
-                icon = VegaIcons.Play,
-                contentDescription = stringResource(DsR.string.action_connect),
-                tint = VegaColors.EmeraldPulse,
-                onClick = onConnect,
-                size = 34.dp,
-            )
+            if (isConnecting) {
+                Box(modifier = Modifier.size(34.dp), contentAlignment = Alignment.Center) {
+                    VegaSpinner(size = 18.dp)
+                }
+            } else {
+                VegaIconButton(
+                    icon = if (item.isActive) VegaIcons.CheckCircle else VegaIcons.Play,
+                    contentDescription = stringResource(DsR.string.action_connect),
+                    tint = VegaColors.EmeraldPulse,
+                    onClick = onConnect,
+                    size = 34.dp,
+                )
+            }
             VegaIconButton(
                 icon = VegaIcons.Trash,
                 contentDescription = stringResource(DsR.string.action_delete),

@@ -234,7 +234,19 @@
 
     <!-- About & Licenses -->
     <string name="about_title">About &amp; Licenses</string>
-    <string name="about_subtitle">VEGA VPN v2.2.0</string>
+    <string name="about_subtitle">VEGA VPN v2.3.0</string>
+
+    <!-- V2.3 Routing Mode, Feedback & Firefox Controls -->
+    <string name="routing_mode_all">All Apps</string>
+    <string name="routing_mode_selected">Selected</string>
+    <string name="routing_mode_proxy">Bypass</string>
+    <string name="dashboard_last_server">Selected Server</string>
+    <string name="import_success_toast">%1$d server(s) added</string>
+    <string name="servers_connecting_toast">Connecting to %1$s…</string>
+    <string name="servers_connected_toast">Connected to %1$s</string>
+    <string name="fxa_test_btn">Test</string>
+    <string name="fxa_open_browser">Open in browser</string>
+    <string name="fxa_sign_in_first_toast">Please sign in with your Firefox Account first.</string>
 
     <!-- Offline Crash Report -->
     <string name="crash_banner_title">Previous session ended unexpectedly</string>

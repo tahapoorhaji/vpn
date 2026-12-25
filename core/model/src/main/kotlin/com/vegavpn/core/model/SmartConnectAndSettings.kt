@@ -120,6 +120,7 @@ data class UserSettings(
     val customWeights: ScoringWeights = ScoringWeights(),
     val customAllowedEngines: Set<EngineId> = EngineId.entries.filter { it.isDeviceWideVpn }.toSet(),
     val lastSelectedServerId: String? = null,
+    val lastConnectedServerId: String? = null,
     val biometricRevealEnabled: Boolean = false,
     val reducedMotionOverride: Boolean = false,
     val onboardingCompleted: Boolean = false,

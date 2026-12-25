@@ -2,10 +2,17 @@ package com.vegavpn.android.screens
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
+import android.webkit.SslErrorHandler
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.net.http.SslError
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -51,6 +58,7 @@ import com.vegavpn.core.database.VegaRepositories
 import com.vegavpn.core.designsystem.LocalVegaColors
 import com.vegavpn.core.designsystem.LocalVegaToaster
 import com.vegavpn.core.designsystem.LtrIsolated
+import com.vegavpn.core.designsystem.MonoMetricText
 import com.vegavpn.core.designsystem.R as DsR
 import com.vegavpn.core.designsystem.TitaniumCard
 import com.vegavpn.core.designsystem.VegaIcons
@@ -66,6 +74,7 @@ import com.vegavpn.core.designsystem.VegaTokens
 import com.vegavpn.core.designsystem.showVegaToast
 import com.vegavpn.core.model.AuthRequirement
 import com.vegavpn.core.model.CapabilityFlag
+import com.vegavpn.core.model.ConnectionState
 import com.vegavpn.core.model.CredentialKind
 import com.vegavpn.core.model.EngineId
 import com.vegavpn.core.model.NormalizedServerProfile
@@ -73,6 +82,7 @@ import com.vegavpn.core.model.ProtocolType
 import com.vegavpn.core.model.ResolvedCredentials
 import com.vegavpn.core.model.SecurityType
 import com.vegavpn.core.model.TransportType
+import com.vegavpn.core.vpn.ConnectionOrchestrator
 import com.vegavpn.engine.arman.ArmanVpnEngine
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -91,6 +101,7 @@ sealed interface FirefoxAuthUiState {
 @HiltViewModel
 class ArmanAccountViewModel @Inject constructor(
     private val repos: VegaRepositories,
+    private val orchestrator: ConnectionOrchestrator,
 ) : ViewModel() {
     private val _signedInEmail = MutableStateFlow<String?>(null)
     val signedInEmail: StateFlow<String?> = _signedInEmail.asStateFlow()
@@ -101,11 +112,63 @@ class ArmanAccountViewModel @Inject constructor(
     private val _authState = MutableStateFlow<FirefoxAuthUiState>(FirefoxAuthUiState.Idle)
     val authState: StateFlow<FirefoxAuthUiState> = _authState.asStateFlow()
 
+    private val _relayTestResult = MutableStateFlow<String?>(null)
+    val relayTestResult: StateFlow<String?> = _relayTestResult.asStateFlow()
+
+    private val _isTesting = MutableStateFlow(false)
+    val isTesting: StateFlow<Boolean> = _isTesting.asStateFlow()
+
+    val connectionState: StateFlow<ConnectionState> = orchestrator.connectionState
+
     init {
         viewModelScope.launch {
             val cred = repos.resolveCredential(ARMAN_CRED_ID)
-            _hasSavedToken.value = !cred?.oauthToken.isNullOrBlank()
+            val saved = !cred?.oauthToken.isNullOrBlank()
+            _hasSavedToken.value = saved
             _signedInEmail.value = cred?.username?.takeIf { it.isNotBlank() }
+            if (saved && repos.getServer(ARMAN_PROFILE_ID) == null) {
+                ensureRelayServerRecord()
+            }
+        }
+    }
+
+    fun connectRelay(onRequestVpnPermission: (onGranted: () -> Unit) -> Unit, onFeedback: (Boolean, String?) -> Unit) {
+        if (!_hasSavedToken.value) {
+            onFeedback(false, "auth_required")
+            return
+        }
+        onRequestVpnPermission {
+            viewModelScope.launch {
+                ensureRelayServerRecord()
+                val res = orchestrator.connectServer(ARMAN_PROFILE_ID)
+                onFeedback(res.isSuccess, res.exceptionOrNull()?.message)
+            }
+        }
+    }
+
+    fun disconnectRelay() {
+        viewModelScope.launch { orchestrator.disconnect("firefox_screen") }
+    }
+
+    fun testRelay() {
+        if (_isTesting.value) return
+        viewModelScope.launch {
+            _isTesting.value = true
+            _relayTestResult.value = null
+            val res = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                runCatching {
+                    val start = System.nanoTime()
+                    java.net.Socket().use { s ->
+                        s.connect(java.net.InetSocketAddress("accounts.firefox.com", 443), 4000)
+                    }
+                    ((System.nanoTime() - start) / 1_000_000L).toInt().coerceAtLeast(1)
+                }
+            }
+            _isTesting.value = false
+            _relayTestResult.value = res.fold(
+                onSuccess = { ms -> "OK · ${ms}ms" },
+                onFailure = { err -> "ERR · ${err.message ?: err::class.java.simpleName}" },
+            )
         }
     }
 
@@ -172,6 +235,12 @@ class ArmanAccountViewModel @Inject constructor(
                 extraFields = extras,
             ),
         )
+        ensureRelayServerRecord()
+        _hasSavedToken.value = true
+        _signedInEmail.value = email.ifBlank { null }
+    }
+
+    private suspend fun ensureRelayServerRecord() {
         val profile = NormalizedServerProfile(
             id = ARMAN_PROFILE_ID,
             canonicalHash = "arman-fastly-default-profile",
@@ -196,8 +265,6 @@ class ArmanAccountViewModel @Inject constructor(
             updatedAtEpochMs = System.currentTimeMillis(),
         )
         repos.saveServer(profile, "arman-managed://mozilla-fastly")
-        _hasSavedToken.value = true
-        _signedInEmail.value = email.ifBlank { null }
     }
 
     fun clearToken() {
@@ -216,7 +283,10 @@ class ArmanAccountViewModel @Inject constructor(
 }
 
 @Composable
-fun ArmanAccountScreen(viewModel: ArmanAccountViewModel = hiltViewModel()) {
+fun ArmanAccountScreen(
+    onRequestVpnPermission: (onGranted: () -> Unit) -> Unit = { it() },
+    viewModel: ArmanAccountViewModel = hiltViewModel(),
+) {
     val context = LocalContext.current
     val toaster = LocalVegaToaster.current
     val ext = LocalVegaColors.current
@@ -224,6 +294,9 @@ fun ArmanAccountScreen(viewModel: ArmanAccountViewModel = hiltViewModel()) {
     val hasToken by viewModel.hasSavedToken.collectAsStateWithLifecycle()
     val email by viewModel.signedInEmail.collectAsStateWithLifecycle()
     val authState by viewModel.authState.collectAsStateWithLifecycle()
+    val connState by viewModel.connectionState.collectAsStateWithLifecycle()
+    val testResult by viewModel.relayTestResult.collectAsStateWithLifecycle()
+    val isTesting by viewModel.isTesting.collectAsStateWithLifecycle()
 
     var showBrowserDialog by remember { mutableStateOf(false) }
     var showAdvanced by remember { mutableStateOf(false) }
@@ -232,6 +305,13 @@ fun ArmanAccountScreen(viewModel: ArmanAccountViewModel = hiltViewModel()) {
     val savedMsg = stringResource(DsR.string.arman_saved_msg)
     val clearedMsg = stringResource(DsR.string.arman_cleared_msg)
     val failedMsg = stringResource(DsR.string.fxa_sign_in_failed)
+    val signInFirstMsg = stringResource(DsR.string.fxa_sign_in_first_toast)
+    val relayConnected = connState is ConnectionState.Connected &&
+        (connState as ConnectionState.Connected).session.serverId == ArmanAccountViewModel.ARMAN_PROFILE_ID
+    val relayConnecting = (connState is ConnectionState.Connecting &&
+        (connState as ConnectionState.Connecting).serverId == ArmanAccountViewModel.ARMAN_PROFILE_ID) ||
+        (connState is ConnectionState.VerifyingTraffic &&
+            (connState as ConnectionState.VerifyingTraffic).serverId == ArmanAccountViewModel.ARMAN_PROFILE_ID)
 
     VegaScreenScaffold {
         Column(
@@ -249,7 +329,7 @@ fun ArmanAccountScreen(viewModel: ArmanAccountViewModel = hiltViewModel()) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
 
-            TitaniumCard(modifier = Modifier.fillMaxWidth()) {
+            TitaniumCard(modifier = Modifier.fillMaxWidth(), hero = hasToken, accentBorder = if (relayConnected) ext.connected else null) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -277,13 +357,14 @@ fun ArmanAccountScreen(viewModel: ArmanAccountViewModel = hiltViewModel()) {
                         Text(
                             text = stringResource(if (hasToken) DsR.string.arman_signed_in else DsR.string.arman_signed_out),
                             style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
                         )
                         if (hasToken && !email.isNullOrBlank()) {
                             LtrIsolated {
                                 Text(
                                     text = email.orEmpty(),
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = ext.textMuted,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
                         } else {
@@ -325,21 +406,87 @@ fun ArmanAccountScreen(viewModel: ArmanAccountViewModel = hiltViewModel()) {
                     FirefoxAuthUiState.Idle -> Unit
                 }
 
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                    VegaPrimaryButton(
-                        text = stringResource(DsR.string.fxa_sign_in_btn),
-                        icon = VegaIcons.Globe,
-                        onClick = { showBrowserDialog = true },
-                        enabled = authState !is FirefoxAuthUiState.Linking,
-                        modifier = Modifier.weight(1f),
-                    )
-                    if (hasToken) {
+                if (hasToken) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        VegaPrimaryButton(
+                            text = stringResource(
+                                when {
+                                    relayConnected -> DsR.string.orb_tap_disconnect
+                                    relayConnecting -> DsR.string.status_connecting
+                                    else -> DsR.string.action_connect
+                                },
+                            ),
+                            icon = if (relayConnected) VegaIcons.Power else VegaIcons.Play,
+                            enabled = !relayConnecting,
+                            onClick = {
+                                if (relayConnected) {
+                                    viewModel.disconnectRelay()
+                                } else {
+                                    viewModel.connectRelay(onRequestVpnPermission) { ok, err ->
+                                        if (!ok) {
+                                            toaster?.showVegaToast(
+                                                if (err == "auth_required") signInFirstMsg else (err ?: failedMsg),
+                                                ToastType.Error,
+                                            )
+                                        }
+                                    }
+                                }
+                            },
+                            modifier = Modifier.weight(1f),
+                        )
+                        VegaSecondaryButton(
+                            text = stringResource(if (isTesting) DsR.string.diag_testing else DsR.string.fxa_test_btn),
+                            icon = VegaIcons.Gauge,
+                            enabled = !isTesting,
+                            onClick = viewModel::testRelay,
+                        )
+                    }
+                    if (!testResult.isNullOrBlank()) {
+                        Spacer(Modifier.height(8.dp))
+                        MonoMetricText(
+                            text = testResult.orEmpty(),
+                            color = if (testResult?.startsWith("OK") == true) ext.connected else ext.danger,
+                            fontSizeSp = 12f,
+                        )
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        VegaSecondaryButton(
+                            text = stringResource(DsR.string.fxa_sign_in_btn),
+                            icon = VegaIcons.Globe,
+                            onClick = { showBrowserDialog = true },
+                            modifier = Modifier.weight(1f),
+                        )
                         VegaSecondaryButton(
                             text = stringResource(DsR.string.arman_sign_out),
                             onClick = {
                                 viewModel.clearToken()
                                 toaster?.showVegaToast(clearedMsg, ToastType.Normal)
                             },
+                        )
+                    }
+                } else {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        VegaPrimaryButton(
+                            text = stringResource(DsR.string.fxa_sign_in_btn),
+                            icon = VegaIcons.Globe,
+                            onClick = { showBrowserDialog = true },
+                            enabled = authState !is FirefoxAuthUiState.Linking,
+                            modifier = Modifier.weight(1f),
+                        )
+                        VegaSecondaryButton(
+                            text = stringResource(if (isTesting) DsR.string.diag_testing else DsR.string.fxa_test_btn),
+                            icon = VegaIcons.Gauge,
+                            enabled = !isTesting,
+                            onClick = viewModel::testRelay,
+                        )
+                    }
+                    if (!testResult.isNullOrBlank()) {
+                        Spacer(Modifier.height(8.dp))
+                        MonoMetricText(
+                            text = testResult.orEmpty(),
+                            color = if (testResult?.startsWith("OK") == true) ext.connected else ext.danger,
+                            fontSizeSp = 12f,
                         )
                     }
                 }
@@ -430,8 +577,11 @@ private fun FirefoxSignInDialog(
     onSessionCaptured: (email: String, sessionToken: String) -> Unit,
 ) {
     val ext = LocalVegaColors.current
+    val context = LocalContext.current
     val tokenRegex = remember { Regex("^[0-9a-f]{64}$") }
     var lastToken by remember { mutableStateOf("") }
+    var pageLoading by remember { mutableStateOf(true) }
+    var webError by remember { mutableStateOf<String?>(null) }
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -453,10 +603,26 @@ private fun FirefoxSignInDialog(
                 Text(
                     text = stringResource(DsR.string.fxa_web_title),
                     style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
                 )
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    if (isLinking) {
+                    if (isLinking || pageLoading) {
                         VegaSpinner(size = 16.dp)
+                    }
+                    Box(
+                        modifier = Modifier
+                            .clip(VegaShapes.chip)
+                            .clickable {
+                                runCatching {
+                                    context.startActivity(
+                                        Intent(Intent.ACTION_VIEW, Uri.parse(ArmanVpnEngine.FXA_LOGIN_URL))
+                                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                                    )
+                                }
+                            }
+                            .padding(6.dp),
+                    ) {
+                        Icon(VegaIcons.Globe, contentDescription = stringResource(DsR.string.fxa_open_browser), tint = ext.glow, modifier = Modifier.size(18.dp))
                     }
                     Box(
                         modifier = Modifier
@@ -468,12 +634,32 @@ private fun FirefoxSignInDialog(
                     }
                 }
             }
+            if (!webError.isNullOrBlank()) {
+                Box(modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)) {
+                    VegaStateBanner(
+                        message = webError.orEmpty(),
+                        isError = true,
+                        actionLabel = stringResource(DsR.string.fxa_open_browser),
+                        onAction = {
+                            runCatching {
+                                context.startActivity(
+                                    Intent(Intent.ACTION_VIEW, Uri.parse(ArmanVpnEngine.FXA_LOGIN_URL))
+                                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                                )
+                            }
+                        },
+                    )
+                }
+            }
             AndroidView(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f),
                 factory = { ctx ->
                     WebView(ctx).apply {
+                        val cm = CookieManager.getInstance()
+                        cm.setAcceptCookie(true)
+                        runCatching { cm.setAcceptThirdPartyCookies(this, true) }
                         settings.javaScriptEnabled = true
                         settings.domStorageEnabled = true
                         settings.userAgentString = ArmanVpnEngine.FXA_MOBILE_USER_AGENT
@@ -520,12 +706,33 @@ private fun FirefoxSignInDialog(
                         webViewClient = object : WebViewClient() {
                             override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
                                 super.onPageStarted(view, url, favicon)
+                                webViewRef.post { pageLoading = true; webError = null }
                                 view?.evaluateJavascript(FXA_HOOK_JS, null)
                             }
 
                             override fun onPageFinished(view: WebView?, url: String?) {
                                 super.onPageFinished(view, url)
+                                webViewRef.post { pageLoading = false }
                                 view?.evaluateJavascript(FXA_HOOK_JS, null)
+                            }
+
+                            override fun onReceivedError(view: WebView?, request: WebResourceRequest?, error: WebResourceError?) {
+                                super.onReceivedError(view, request, error)
+                                if (request?.isForMainFrame == true) {
+                                    val msg = error?.description?.toString().orEmpty()
+                                    webViewRef.post {
+                                        pageLoading = false
+                                        webError = msg.ifBlank { "Page failed to load" }
+                                    }
+                                }
+                            }
+
+                            override fun onReceivedSslError(view: WebView?, handler: SslErrorHandler?, error: SslError?) {
+                                handler?.cancel()
+                                webViewRef.post {
+                                    pageLoading = false
+                                    webError = "TLS certificate error on accounts.firefox.com"
+                                }
                             }
                         }
                         loadUrl(ArmanVpnEngine.FXA_LOGIN_URL)

@@ -63,7 +63,11 @@ fun OnboardingScreen(
                 Icon(VegaIcons.ShieldCheck, contentDescription = null, tint = ext.glow, modifier = Modifier.size(44.dp))
             }
             Spacer(Modifier.height(16.dp))
-            Text(stringResource(DsR.string.brand_name), style = MaterialTheme.typography.displayLarge)
+            Text(
+                stringResource(DsR.string.brand_name),
+                style = MaterialTheme.typography.displayLarge,
+                color = MaterialTheme.colorScheme.onBackground,
+            )
             Spacer(Modifier.height(6.dp))
             Text(
                 stringResource(DsR.string.brand_tagline),
@@ -73,16 +77,28 @@ fun OnboardingScreen(
             )
             Spacer(Modifier.height(VegaTokens.SpaceXl))
             TitaniumCard(modifier = Modifier.fillMaxWidth(), hero = true) {
-                Text(stringResource(DsR.string.onboarding_modes_title), style = MaterialTheme.typography.titleMedium)
+                Text(
+                    stringResource(DsR.string.onboarding_modes_title),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
                 Spacer(Modifier.height(VegaTokens.SpaceSm))
-                Text(stringResource(DsR.string.onboarding_mode_vpn), style = MaterialTheme.typography.bodyMedium)
+                Text(
+                    stringResource(DsR.string.onboarding_mode_vpn),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
                 Spacer(Modifier.height(6.dp))
-                Text(stringResource(DsR.string.onboarding_mode_split), style = MaterialTheme.typography.bodyMedium)
+                Text(
+                    stringResource(DsR.string.onboarding_mode_split),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
                 Spacer(Modifier.height(VegaTokens.SpaceMd))
                 Text(
                     stringResource(DsR.string.onboarding_privacy_note),
                     style = MaterialTheme.typography.labelSmall,
-                    color = VegaColors.EmeraldGlow,
+                    color = ext.glow,
                 )
             }
             Spacer(Modifier.height(VegaTokens.SpaceLg))

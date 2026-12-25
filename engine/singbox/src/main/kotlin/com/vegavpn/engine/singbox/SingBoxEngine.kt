@@ -1,5 +1,6 @@
 package com.vegavpn.engine.singbox
 
+import android.os.ParcelFileDescriptor
 import com.vegavpn.core.model.CapabilityFlag
 import com.vegavpn.core.model.EngineCapabilities
 import com.vegavpn.core.model.EngineId
@@ -24,7 +25,10 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
+import java.io.File
+import java.lang.reflect.InvocationTargetException
 import java.lang.reflect.Proxy
+import java.lang.reflect.UndeclaredThrowableException
 import java.net.InetSocketAddress
 import java.net.Socket
 
@@ -71,12 +75,19 @@ class SingBoxEngine : VpnEngine {
     override val statsFlow: StateFlow<TrafficSnapshot> = _statsFlow.asStateFlow()
 
     @Volatile private var commandServerInstance: Any? = null
+    @Volatile private var ownedTunFd: Int = -1
+    @Volatile private var workingDir: File? = null
+    @Volatile private var cacheDir: File? = null
+    @Volatile private var logFn: ((String, String, String) -> Unit)? = null
     @Volatile private var initialized = false
 
     fun isNativeLibraryPackaged(): Boolean =
         runCatching { Class.forName("io.nekohasekai.libbox.Libbox"); true }.getOrDefault(false)
 
     override suspend fun initialize(context: EngineInitContext): Result<Unit> = withContext(Dispatchers.IO) {
+        workingDir = context.workingDir.apply { mkdirs() }
+        cacheDir = context.cacheDir.apply { mkdirs() }
+        logFn = context.logger
         if (initialized) return@withContext Result.success(Unit)
         if (!isNativeLibraryPackaged()) {
             return@withContext Result.failure(
@@ -91,6 +102,9 @@ class SingBoxEngine : VpnEngine {
             setupOptsClass.getMethod("setWorkingPath", String::class.java).invoke(opts, context.workingDir.absolutePath)
             setupOptsClass.getMethod("setTempPath", String::class.java).invoke(opts, context.cacheDir.absolutePath)
             runCatching { setupOptsClass.getMethod("setFixAndroidStack", Boolean::class.javaPrimitiveType).invoke(opts, true) }
+            runCatching { setupOptsClass.getMethod("setCommandServerListenPort", Int::class.javaPrimitiveType).invoke(opts, 0) }
+            runCatching { setupOptsClass.getMethod("setCrashReportSource", String::class.java).invoke(opts, "vega") }
+            runCatching { setupOptsClass.getMethod("setLogMaxLines", Long::class.javaPrimitiveType).invoke(opts, 200L) }
             // v1.14.10 replaces setMemoryLimit(bool) with OOM killer memory limit on SetupOptions.
             if (context.isLowRamDevice) {
                 runCatching { setupOptsClass.getMethod("setOomKillerEnabled", Boolean::class.javaPrimitiveType).invoke(opts, true) }
@@ -98,6 +112,11 @@ class SingBoxEngine : VpnEngine {
             }
             libbox.getMethod("setup", setupOptsClass).invoke(null, opts)
             initialized = true
+        }.recoverCatching { err ->
+            val root = unwrapThrowable(err)
+            val msg = "${root::class.java.simpleName}: ${root.message ?: "Libbox.setup failed"}"
+            logFn?.invoke("E", "sing-box", msg)
+            throw IllegalStateException(msg, root)
         }
     }
 
@@ -151,38 +170,78 @@ class SingBoxEngine : VpnEngine {
             _statusFlow.value = EngineRuntimeStatus(id, EngineRuntimeStatus.Phase.ERROR, error = VegaError(ErrorCode.ENGINE_UNAVAILABLE, err.message!!, engineId = id))
             return@withContext Result.failure(err)
         }
+        val effectiveMtu = (request.profile.mtu ?: 1400).coerceIn(1280, 1500)
+        val cacheDbPath = workingDir?.let { File(it, "singbox_cache.db").absolutePath }
         _statusFlow.value = EngineRuntimeStatus(id, EngineRuntimeStatus.Phase.STARTING, "Building sing-box config")
         val configJson = runCatching {
             SingBoxConfigTranslator.translateUriToConfig(
                 rawConfig = request.rawConfig,
                 protocol = request.profile.protocol,
                 settings = request.settings,
-                mtu = request.profile.mtu ?: 9000,
+                mtu = effectiveMtu,
+                cacheFilePath = cacheDbPath,
             )
         }.getOrElse {
-            _statusFlow.value = EngineRuntimeStatus(id, EngineRuntimeStatus.Phase.ERROR, error = VegaError(ErrorCode.CONFIG_INVALID, it.message ?: "Translation error", engineId = id))
-            return@withContext Result.failure(it)
+            val root = unwrapThrowable(it)
+            val msg = "${root::class.java.simpleName}: ${root.message ?: "Translation error"}"
+            logFn?.invoke("E", "sing-box", "Config translate failed: $msg")
+            _statusFlow.value = EngineRuntimeStatus(id, EngineRuntimeStatus.Phase.ERROR, error = VegaError(ErrorCode.CONFIG_INVALID, msg, engineId = id))
+            return@withContext Result.failure(IllegalArgumentException(msg, root))
+        }
+
+        // Pre-validate config directly inside libbox v1.14.10 for immediate, exact schema error messages.
+        val libbox = Class.forName("io.nekohasekai.libbox.Libbox")
+        val checkErr = runCatching {
+            libbox.getMethod("checkConfig", String::class.java).invoke(null, configJson)
+            null
+        }.getOrElse { unwrapThrowable(it) }
+        if (checkErr != null) {
+            val msg = "Config check failed: ${checkErr.message ?: checkErr::class.java.simpleName}"
+            logFn?.invoke("E", "sing-box", msg)
+            _statusFlow.value = EngineRuntimeStatus(id, EngineRuntimeStatus.Phase.ERROR, error = VegaError(ErrorCode.CONFIG_INVALID, msg, engineId = id))
+            return@withContext Result.failure(IllegalStateException(msg, checkErr))
         }
 
         runCatching {
             val handlerClass = Class.forName("io.nekohasekai.libbox.CommandServerHandler")
             val platformInterfaceClass = Class.forName("io.nekohasekai.libbox.PlatformInterface")
             val overrideOptsClass = Class.forName("io.nekohasekai.libbox.OverrideOptions")
+            val sysProxyClass = runCatching { Class.forName("io.nekohasekai.libbox.SystemProxyStatus") }.getOrNull()
+            val netIfIterClass = runCatching { Class.forName("io.nekohasekai.libbox.NetworkInterfaceIterator") }.getOrNull()
+
+            val emptyNetIfIter = netIfIterClass?.let { iterCls ->
+                Proxy.newProxyInstance(iterCls.classLoader, arrayOf(iterCls)) { _, m, _ ->
+                    when (m.name) {
+                        "hasNext" -> false
+                        "next" -> null
+                        else -> defaultReturn(m.returnType)
+                    }
+                }
+            }
 
             val handlerProxy = Proxy.newProxyInstance(
                 handlerClass.classLoader,
                 arrayOf(handlerClass),
-            ) { _, method, _ ->
+            ) { _, method, args ->
                 when (method.name) {
                     "serviceStop" -> {
                         _statusFlow.value = EngineRuntimeStatus(id, EngineRuntimeStatus.Phase.STOPPED)
                         null
                     }
                     "serviceReload" -> null
-                    "getSystemProxyStatus" -> null
+                    "getSystemProxyStatus" -> runCatching {
+                        sysProxyClass?.getDeclaredConstructor()?.newInstance()?.also { s ->
+                            runCatching { sysProxyClass.getMethod("setAvailable", Boolean::class.javaPrimitiveType).invoke(s, false) }
+                            runCatching { sysProxyClass.getMethod("setEnabled", Boolean::class.javaPrimitiveType).invoke(s, false) }
+                        }
+                    }.getOrNull()
                     "setSystemProxyEnabled" -> null
                     "triggerNativeCrash" -> null
-                    "writeDebugMessage" -> null
+                    "writeDebugMessage" -> {
+                        val line = args?.getOrNull(0) as? String
+                        if (!line.isNullOrBlank()) logFn?.invoke("D", "libbox", line)
+                        null
+                    }
                     "connectSSHAgent" -> -1
                     else -> defaultReturn(method.returnType)
                 }
@@ -195,14 +254,22 @@ class SingBoxEngine : VpnEngine {
                 when (method.name) {
                     "autoDetectInterfaceControl" -> {
                         val fd = (args?.getOrNull(0) as? Int) ?: -1
-                        protector.protectSocket(fd)
+                        if (fd >= 0) protector.protectSocket(fd)
                         null
                     }
                     "openTun" -> {
+                        val libboxOpts = args?.getOrNull(0)
+                        val parsedV4 = readFirstPrefix(libboxOpts, "getInet4Address")
+                        val parsedV6 = readFirstPrefix(libboxOpts, "getInet6Address")
+                        val parsedMtu = readIntMethod(libboxOpts, "getMTU")?.takeIf { it in 1280..1500 } ?: effectiveMtu
                         val pfd = tunProvider.openTun(
                             TunOptions(
                                 sessionName = "VEGA · ${request.profile.name}",
-                                mtu = request.profile.mtu ?: 1400,
+                                mtu = parsedMtu,
+                                ipv4Address = parsedV4?.first ?: "172.19.0.1",
+                                ipv4Prefix = parsedV4?.second ?: 30,
+                                ipv6Address = if (request.settings.blockIpv6OnIpv4Only) null else parsedV6?.first,
+                                ipv6Prefix = parsedV6?.second ?: 126,
                                 dnsServers = listOfNotNull(request.profile.customDns, request.settings.primaryDns, request.settings.secondaryDns).distinct(),
                                 bypassLan = request.settings.bypassLan,
                                 blockIpv6OnIpv4Only = request.settings.blockIpv6OnIpv4Only,
@@ -210,18 +277,20 @@ class SingBoxEngine : VpnEngine {
                                 splitTunnelPackages = request.settings.splitTunnelPackages,
                             ),
                         ).getOrThrow()
-                        pfd.detachFd()
+                        val fd = pfd.detachFd()
+                        ownedTunFd = fd
+                        fd
                     }
                     "usePlatformAutoDetectInterfaceControl" -> true
                     "underNetworkExtension", "underAppStore", "includeAllNetworks", "usePlatformShell", "usePlatformBridge" -> false
                     "tailscaleHostname", "readSystemSSHHostKey", "lookupSFTPServer" -> ""
-                    "localDNSTransport", "findConnectionOwner", "getInterfaces", "readWIFIState", "openShellSession", "lookupUser", "createBridge" -> null
+                    "getInterfaces" -> emptyNetIfIter
+                    "localDNSTransport", "findConnectionOwner", "readWIFIState", "openShellSession", "lookupUser", "createBridge" -> null
                     "clearDNSCache", "sendNotification", "cancelNotification", "startDefaultInterfaceMonitor", "closeDefaultInterfaceMonitor", "startNeighborMonitor", "closeNeighborMonitor", "registerMyInterface", "checkPlatformShell" -> null
                     else -> defaultReturn(method.returnType)
                 }
             }
 
-            val libbox = Class.forName("io.nekohasekai.libbox.Libbox")
             val newServer = libbox.getMethod("newCommandServer", handlerClass, platformInterfaceClass)
             val commandServer = newServer.invoke(null, handlerProxy, platformProxy)
             commandServer.javaClass.getMethod("start").invoke(commandServer)
@@ -237,12 +306,16 @@ class SingBoxEngine : VpnEngine {
             ActiveSessionHandle(
                 sessionId = request.sessionId,
                 engineId = id,
-                effectiveMtu = request.profile.mtu ?: 1400,
+                effectiveMtu = effectiveMtu,
                 hasIpv6 = !request.settings.blockIpv6OnIpv4Only,
             )
-        }.onFailure { err ->
+        }.recoverCatching { err ->
             stopConnection()
-            _statusFlow.value = EngineRuntimeStatus(id, EngineRuntimeStatus.Phase.ERROR, error = VegaError(ErrorCode.TUN_CREATE_FAILED, err.cause?.message ?: err.message ?: "sing-box start failed", engineId = id))
+            val root = unwrapThrowable(err)
+            val msg = "${root::class.java.simpleName}: ${root.message ?: "sing-box start failed"}"
+            logFn?.invoke("E", "sing-box", msg)
+            _statusFlow.value = EngineRuntimeStatus(id, EngineRuntimeStatus.Phase.ERROR, error = VegaError(ErrorCode.TUN_CREATE_FAILED, msg, engineId = id))
+            throw IllegalStateException(msg, root)
         }
     }
 
@@ -253,6 +326,11 @@ class SingBoxEngine : VpnEngine {
             runCatching { srv.javaClass.getMethod("closeService").invoke(srv) }
             runCatching { srv.javaClass.getMethod("close").invoke(srv) }
         }
+        val fd = ownedTunFd
+        ownedTunFd = -1
+        if (fd >= 0) {
+            runCatching { ParcelFileDescriptor.adoptFd(fd).close() }
+        }
         _statsFlow.value = TrafficSnapshot.EMPTY
         _statusFlow.value = EngineRuntimeStatus(id, EngineRuntimeStatus.Phase.STOPPED)
         Result.success(Unit)
@@ -260,6 +338,33 @@ class SingBoxEngine : VpnEngine {
 
     override suspend fun dispose() {
         stopConnection()
+    }
+
+    private fun readFirstPrefix(obj: Any?, getter: String): Pair<String, Int>? = runCatching {
+        val iter = obj?.javaClass?.getMethod(getter)?.invoke(obj) ?: return null
+        val hasNext = iter.javaClass.getMethod("hasNext").invoke(iter) as? Boolean ?: false
+        if (!hasNext) return null
+        val item = iter.javaClass.getMethod("next").invoke(iter) ?: return null
+        val addr = item.javaClass.getMethod("address").invoke(item) as? String ?: return null
+        val prefix = (item.javaClass.getMethod("prefix").invoke(item) as? Number)?.toInt() ?: return null
+        addr to prefix
+    }.getOrNull()
+
+    private fun readIntMethod(obj: Any?, getter: String): Int? = runCatching {
+        (obj?.javaClass?.getMethod(getter)?.invoke(obj) as? Number)?.toInt()
+    }.getOrNull()
+
+    private fun unwrapThrowable(error: Throwable): Throwable {
+        var cur: Throwable = error
+        repeat(6) {
+            val next = when (cur) {
+                is InvocationTargetException -> cur.targetException ?: cur.cause
+                is UndeclaredThrowableException -> cur.undeclaredThrowable ?: cur.cause
+                else -> if (cur.message.isNullOrBlank()) cur.cause else null
+            } ?: return cur
+            cur = next
+        }
+        return cur
     }
 
     private fun defaultReturn(returnType: Class<*>): Any? = when (returnType) {

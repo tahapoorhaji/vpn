@@ -47,6 +47,7 @@ import com.vegavpn.core.designsystem.VegaSectionHeader
 import com.vegavpn.core.designsystem.VegaSlider
 import com.vegavpn.core.designsystem.VegaTokens
 import com.vegavpn.core.designsystem.VerificationStateBadge
+import com.vegavpn.core.designsystem.vegaFadingEdges
 import com.vegavpn.core.model.CustomSmartProfileFilter
 import com.vegavpn.core.model.RankedCandidate
 import com.vegavpn.core.model.ScoringWeights
@@ -144,6 +145,7 @@ fun SmartConnectScreen(viewModel: SmartConnectViewModel = hiltViewModel()) {
             state = listState,
             modifier = Modifier
                 .fillMaxSize()
+                .vegaFadingEdges(listState)
                 .padding(horizontal = VegaTokens.SpaceLg),
             verticalArrangement = Arrangement.spacedBy(VegaTokens.SpaceMd),
         ) {
@@ -258,7 +260,7 @@ fun SmartConnectScreen(viewModel: SmartConnectViewModel = hiltViewModel()) {
                         ServerVerificationState.UNVERIFIED -> DsR.string.verify_unverified
                     },
                 )
-                TitaniumCard(modifier = Modifier.fillMaxWidth()) {
+                TitaniumCard(modifier = Modifier.fillMaxWidth().animateItem()) {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(cand.profile.name, style = MaterialTheme.typography.titleMedium)

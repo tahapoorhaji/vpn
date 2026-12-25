@@ -234,7 +234,19 @@
 
     <!-- About & Licenses -->
     <string name="about_title">درباره و مجوزها</string>
-    <string name="about_subtitle">VEGA VPN v2.2.0</string>
+    <string name="about_subtitle">VEGA VPN v2.3.0</string>
+
+    <!-- V2.3 Routing Mode, Feedback & Firefox Controls -->
+    <string name="routing_mode_all">همه برنامه‌ها</string>
+    <string name="routing_mode_selected">انتخابی</string>
+    <string name="routing_mode_proxy">استثناها</string>
+    <string name="dashboard_last_server">سرور انتخاب‌شده</string>
+    <string name="import_success_toast">%1$d سرور اضافه شد</string>
+    <string name="servers_connecting_toast">در حال اتصال به %1$s…</string>
+    <string name="servers_connected_toast">متصل شد: %1$s</string>
+    <string name="fxa_test_btn">تست</string>
+    <string name="fxa_open_browser">بازکردن در مرورگر</string>
+    <string name="fxa_sign_in_first_toast">ابتدا با حساب فایرفاکس خود وارد شوید.</string>
 
     <!-- Offline Crash Report -->
     <string name="crash_banner_title">اجرای قبلی با خطا بسته شد</string>

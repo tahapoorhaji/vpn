@@ -349,6 +349,7 @@ private fun VegaRootScaffold(
                     DashboardScreen(
                         onNavigateImport = { navController.navigate(Routes.IMPORTER) },
                         onRequestVpnPermission = onRequestVpnPermission,
+                        onNavigateSettings = { navController.navigate(Routes.SETTINGS) },
                     )
                 }
                 composable(Routes.SERVERS) {
@@ -375,11 +376,22 @@ private fun VegaRootScaffold(
                 }
                 composable(Routes.SMART) { SmartConnectScreen() }
                 composable(Routes.HUB) { HubMenuScreen(onNavigate = { navController.navigate(it) }) }
-                composable(Routes.IMPORTER) { ImporterScreen() }
+                composable(Routes.IMPORTER) {
+                    ImporterScreen(
+                        onImportSuccess = {
+                            navController.navigate(Routes.SERVERS) {
+                                popUpTo(Routes.IMPORTER) { inclusive = true }
+                                launchSingleTop = true
+                            }
+                        },
+                    )
+                }
                 composable(Routes.SUBSCRIPTIONS) { SubscriptionsScreen() }
                 composable(Routes.ENGINES) { EnginesScreen() }
                 composable(Routes.VAULT) { VaultScreen() }
-                composable(Routes.ARMAN_ACCOUNT) { ArmanAccountScreen() }
+                composable(Routes.ARMAN_ACCOUNT) {
+                    ArmanAccountScreen(onRequestVpnPermission = onRequestVpnPermission)
+                }
                 composable(Routes.STATS) { StatsScreen() }
                 composable(Routes.HISTORY) { ConnectionHistoryScreen() }
                 composable(Routes.DIAGNOSTICS) { DiagnosticsScreen() }

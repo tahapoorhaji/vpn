@@ -66,21 +66,14 @@ object XrayConfigTranslator {
     ): String {
         val trimmed = rawConfig.trim()
         if (trimmed.startsWith("{")) return trimmed
-        if (!trimmed.startsWith("vless://", true)) {
-            throw IllegalArgumentException("Pass raw Xray JSON for non-VLESS XHTTP configurations")
-        }
-        val uri = URI(trimmed.replace(" ", "%20"))
-        val q = uri.rawQuery.orEmpty().split('&').mapNotNull { part ->
-            val idx = part.indexOf('=')
-            if (idx <= 0) return@mapNotNull null
-            URLDecoder.decode(part.substring(0, idx), "UTF-8").lowercase() to
-                URLDecoder.decode(part.substring(idx + 1), "UTF-8")
-        }.toMap()
-        val security = q["security"]?.lowercase() ?: "none"
-        val rawNetwork = q["type"]?.lowercase() ?: "xhttp"
-        val network = if (rawNetwork == "splithttp") "xhttp" else rawNetwork
         val useAuth = !socksUsername.isNullOrBlank() && !socksPassword.isNullOrBlank()
-        val useFragment = tlsFragmentEnabled && security == "tls"
+        val (proxyOutbound, useFragment) = when {
+            trimmed.startsWith("vless://", true) -> buildVlessOutbound(trimmed, tlsFragmentEnabled)
+            trimmed.startsWith("trojan://", true) -> buildTrojanOutbound(trimmed, tlsFragmentEnabled)
+            trimmed.startsWith("vmess://", true) -> buildVmessOutbound(trimmed, tlsFragmentEnabled)
+            trimmed.startsWith("ss://", true) -> buildShadowsocksOutbound(trimmed) to false
+            else -> throw IllegalArgumentException("Unsupported Xray URI scheme (pass raw Xray JSON for custom configs)")
+        }
 
         val root = buildJsonObject {
             putJsonObject("log") { put("loglevel", "warning") }
@@ -111,107 +104,7 @@ object XrayConfigTranslator {
                 )
             }
             putJsonArray("outbounds") {
-                add(
-                    buildJsonObject {
-                        put("tag", "proxy")
-                        put("protocol", "vless")
-                        putJsonObject("settings") {
-                            putJsonArray("vnext") {
-                                add(
-                                    buildJsonObject {
-                                        put("address", uri.host)
-                                        put("port", uri.port)
-                                        putJsonArray("users") {
-                                            add(
-                                                buildJsonObject {
-                                                    put("id", uri.userInfo)
-                                                    // Lossless encryption (preserves ML-KEM / non-none values)
-                                                    put("encryption", q["encryption"]?.takeIf { it.isNotBlank() } ?: "none")
-                                                    q["flow"]?.takeIf { it.isNotBlank() }?.let { put("flow", it) }
-                                                },
-                                            )
-                                        }
-                                    },
-                                )
-                            }
-                        }
-                        putJsonObject("streamSettings") {
-                            put("network", network)
-                            put("security", security)
-                            putJsonObject("sockopt") {
-                                put("tcpNoDelay", true)
-                                put("tcpKeepAliveInterval", 30)
-                                put("tcpKeepAliveIdle", 60)
-                                if (useFragment) {
-                                    put("dialerProxy", "fragment-out")
-                                }
-                            }
-                            if (security == "reality") {
-                                putJsonObject("realitySettings") {
-                                    put("serverName", q["sni"] ?: uri.host)
-                                    put("fingerprint", q["fp"]?.takeIf { it.isNotBlank() } ?: "chrome")
-                                    put("publicKey", q["pbk"].orEmpty())
-                                    put("shortId", q["sid"].orEmpty())
-                                    q["spx"]?.takeIf { it.isNotBlank() }?.let { put("spiderX", it) }
-                                }
-                            } else if (security == "tls") {
-                                putJsonObject("tlsSettings") {
-                                    put("serverName", q["sni"] ?: uri.host)
-                                    put("fingerprint", q["fp"]?.takeIf { it.isNotBlank() } ?: "chrome")
-                                    if (q["insecure"] == "1" || q["allowinsecure"] == "1") {
-                                        put("allowInsecure", true)
-                                    }
-                                    q["alpn"]?.takeIf { it.isNotBlank() }?.let { alpn ->
-                                        putJsonArray("alpn") {
-                                            alpn.split(',').map { it.trim() }.filter { it.isNotEmpty() }.forEach {
-                                                add(JsonPrimitive(it))
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                            when (network) {
-                                "xhttp" -> {
-                                    putJsonObject("xhttpSettings") {
-                                        put("path", q["path"] ?: "/")
-                                        q["host"]?.takeIf { it.isNotBlank() }?.let { put("host", it) }
-                                        q["mode"]?.takeIf { it.isNotBlank() }?.let { put("mode", it) }
-                                        // Lossless XHTTP `extra` JSON (xmux, scMaxEachPostBytes, scMinPostsIntervalMs,
-                                        // xPaddingBytes, noGRPCHeader, noSSEHeader, downloadSettings, etc.)
-                                        q["extra"]?.takeIf { it.isNotBlank() }?.let { rawExtra ->
-                                            val extraObj = runCatching { json.parseToJsonElement(rawExtra) as? JsonObject }.getOrNull()
-                                            if (extraObj != null) {
-                                                put("extra", extraObj)
-                                            }
-                                        }
-                                    }
-                                }
-                                "kcp" -> {
-                                    putJsonObject("kcpSettings") {
-                                        q["seed"]?.takeIf { it.isNotBlank() }?.let { put("seed", it) }
-                                        putJsonObject("header") {
-                                            put("type", q["headertype"]?.takeIf { it.isNotBlank() } ?: "none")
-                                        }
-                                    }
-                                }
-                                "ws", "websocket" -> {
-                                    putJsonObject("wsSettings") {
-                                        put("path", q["path"] ?: "/")
-                                        q["host"]?.takeIf { it.isNotBlank() }?.let { h ->
-                                            putJsonObject("headers") { put("Host", h) }
-                                        }
-                                    }
-                                }
-                                "grpc" -> {
-                                    putJsonObject("grpcSettings") {
-                                        put("serviceName", q["servicename"] ?: q["path"].orEmpty())
-                                        if (q["mode"] == "multi") put("multiMode", true)
-                                    }
-                                }
-                            }
-                        }
-                    },
-                )
+                add(proxyOutbound)
                 if (useFragment) {
                     add(
                         buildJsonObject {
@@ -237,6 +130,247 @@ object XrayConfigTranslator {
             }
         }
         return root.toString()
+    }
+
+    private fun buildVlessOutbound(trimmed: String, tlsFragmentEnabled: Boolean): Pair<JsonObject, Boolean> {
+        val uri = URI(trimmed.replace(" ", "%20"))
+        val host = uri.host?.takeIf { it.isNotBlank() } ?: error("VLESS URI missing host")
+        val q = parseQuery(uri.rawQuery)
+        val security = q["security"]?.lowercase() ?: "none"
+        val port = if (uri.port > 0) uri.port else if (security == "tls" || security == "reality") 443 else 80
+        val rawNetwork = q["type"]?.lowercase() ?: "tcp"
+        val network = if (rawNetwork == "splithttp") "xhttp" else rawNetwork
+        val useFragment = tlsFragmentEnabled && security == "tls"
+
+        val obj = buildJsonObject {
+            put("tag", "proxy")
+            put("protocol", "vless")
+            putJsonObject("settings") {
+                putJsonArray("vnext") {
+                    add(
+                        buildJsonObject {
+                            put("address", host)
+                            put("port", port)
+                            putJsonArray("users") {
+                                add(
+                                    buildJsonObject {
+                                        put("id", uri.userInfo.orEmpty())
+                                        put("encryption", q["encryption"]?.takeIf { it.isNotBlank() } ?: "none")
+                                        q["flow"]?.takeIf { it.isNotBlank() }?.let { put("flow", it) }
+                                    },
+                                )
+                            }
+                        },
+                    )
+                }
+            }
+            put("streamSettings", buildStreamSettings(host, network, security, q, useFragment))
+        }
+        return obj to useFragment
+    }
+
+    private fun buildTrojanOutbound(trimmed: String, tlsFragmentEnabled: Boolean): Pair<JsonObject, Boolean> {
+        val uri = URI(trimmed.replace(" ", "%20"))
+        val host = uri.host?.takeIf { it.isNotBlank() } ?: error("Trojan URI missing host")
+        val port = if (uri.port > 0) uri.port else 443
+        val q = parseQuery(uri.rawQuery)
+        val security = q["security"]?.lowercase() ?: "tls"
+        val rawNetwork = q["type"]?.lowercase() ?: "tcp"
+        val network = if (rawNetwork == "splithttp") "xhttp" else rawNetwork
+        val useFragment = tlsFragmentEnabled && security == "tls"
+        val obj = buildJsonObject {
+            put("tag", "proxy")
+            put("protocol", "trojan")
+            putJsonObject("settings") {
+                putJsonArray("servers") {
+                    add(
+                        buildJsonObject {
+                            put("address", host)
+                            put("port", port)
+                            put("password", uri.userInfo.orEmpty())
+                        },
+                    )
+                }
+            }
+            put("streamSettings", buildStreamSettings(host, network, security, q, useFragment))
+        }
+        return obj to useFragment
+    }
+
+    private fun buildVmessOutbound(trimmed: String, tlsFragmentEnabled: Boolean): Pair<JsonObject, Boolean> {
+        val rawB64 = trimmed.substringAfter("://").substringBefore('#').trim()
+        val padded = rawB64.replace('-', '+').replace('_', '/').let {
+            if (it.length % 4 == 0) it else it + "=".repeat(4 - it.length % 4)
+        }
+        val decoded = String(java.util.Base64.getDecoder().decode(padded), Charsets.UTF_8)
+        val obj = json.parseToJsonElement(decoded) as JsonObject
+        val host = obj["add"]?.let { (it as JsonPrimitive).content } ?: error("VMess missing add")
+        val port = obj["port"]?.let { (it as JsonPrimitive).content.toInt() } ?: error("VMess missing port")
+        val id = obj["id"]?.let { (it as JsonPrimitive).content } ?: error("VMess missing id")
+        val aid = obj["aid"]?.let { (it as JsonPrimitive).content.toIntOrNull() } ?: 0
+        val tls = obj["tls"]?.let { (it as JsonPrimitive).content.equals("tls", true) } ?: false
+        val security = if (tls) "tls" else "none"
+        val net = obj["net"]?.let { (it as JsonPrimitive).content.lowercase() } ?: "tcp"
+        val sni = obj["sni"]?.let { (it as JsonPrimitive).content }.orEmpty().ifBlank { host }
+        val q = buildMap {
+            put("sni", sni)
+            obj["path"]?.let { (it as JsonPrimitive).content }?.let { put("path", it) }
+            obj["host"]?.let { (it as JsonPrimitive).content }?.let { put("host", it) }
+            obj["fp"]?.let { (it as JsonPrimitive).content }?.let { put("fp", it) }
+            obj["alpn"]?.let { (it as JsonPrimitive).content }?.let { put("alpn", it) }
+        }
+        val useFragment = tlsFragmentEnabled && tls
+        val out = buildJsonObject {
+            put("tag", "proxy")
+            put("protocol", "vmess")
+            putJsonObject("settings") {
+                putJsonArray("vnext") {
+                    add(
+                        buildJsonObject {
+                            put("address", host)
+                            put("port", port)
+                            putJsonArray("users") {
+                                add(
+                                    buildJsonObject {
+                                        put("id", id)
+                                        put("alterId", aid)
+                                        put("security", "auto")
+                                    },
+                                )
+                            }
+                        },
+                    )
+                }
+            }
+            put("streamSettings", buildStreamSettings(host, net, security, q, useFragment))
+        }
+        return out to useFragment
+    }
+
+    private fun buildShadowsocksOutbound(trimmed: String): JsonObject {
+        val withoutFrag = trimmed.substringBefore('#').substringAfter("ss://")
+        val (method, password, host, port) = if (withoutFrag.contains('@')) {
+            val u = withoutFrag.substringBefore('@')
+            val hp = withoutFrag.substringAfter('@').substringBefore('?')
+            val dec = if (u.contains(':')) u else decodeB64Loose(u)
+            val h = if (hp.startsWith("[")) hp.substringBefore("]:").removePrefix("[") else hp.substringBeforeLast(':')
+            listOf(dec.substringBefore(':'), dec.substringAfter(':'), h, hp.substringAfterLast(':'))
+        } else {
+            val dec = decodeB64Loose(withoutFrag.substringBefore('?'))
+            val u = dec.substringBeforeLast('@')
+            val hp = dec.substringAfterLast('@')
+            val h = if (hp.startsWith("[")) hp.substringBefore("]:").removePrefix("[") else hp.substringBeforeLast(':')
+            listOf(u.substringBefore(':'), u.substringAfter(':'), h, hp.substringAfterLast(':'))
+        }
+        return buildJsonObject {
+            put("tag", "proxy")
+            put("protocol", "shadowsocks")
+            putJsonObject("settings") {
+                putJsonArray("servers") {
+                    add(
+                        buildJsonObject {
+                            put("address", host)
+                            put("port", port.toInt())
+                            put("method", method)
+                            put("password", password)
+                        },
+                    )
+                }
+            }
+        }
+    }
+
+    private fun buildStreamSettings(
+        host: String,
+        network: String,
+        security: String,
+        q: Map<String, String>,
+        useFragment: Boolean,
+    ): JsonObject = buildJsonObject {
+        put("network", network)
+        put("security", security)
+        putJsonObject("sockopt") {
+            put("tcpNoDelay", true)
+            put("tcpKeepAliveInterval", 30)
+            put("tcpKeepAliveIdle", 60)
+            if (useFragment) {
+                put("dialerProxy", "fragment-out")
+            }
+        }
+        if (security == "reality") {
+            putJsonObject("realitySettings") {
+                put("serverName", q["sni"]?.takeIf { it.isNotBlank() } ?: host)
+                put("fingerprint", q["fp"]?.takeIf { it.isNotBlank() } ?: "chrome")
+                put("publicKey", q["pbk"].orEmpty())
+                put("shortId", q["sid"].orEmpty())
+                q["spx"]?.takeIf { it.isNotBlank() }?.let { put("spiderX", it) }
+            }
+        } else if (security == "tls") {
+            putJsonObject("tlsSettings") {
+                put("serverName", q["sni"]?.takeIf { it.isNotBlank() } ?: host)
+                put("fingerprint", q["fp"]?.takeIf { it.isNotBlank() } ?: "chrome")
+                if (q["insecure"] == "1" || q["allowinsecure"] == "1") {
+                    put("allowInsecure", true)
+                }
+                q["alpn"]?.takeIf { it.isNotBlank() }?.let { alpn ->
+                    putJsonArray("alpn") {
+                        alpn.split(',').map { it.trim() }.filter { it.isNotEmpty() }.forEach {
+                            add(JsonPrimitive(it))
+                        }
+                    }
+                }
+            }
+        }
+        when (network) {
+            "xhttp" -> {
+                putJsonObject("xhttpSettings") {
+                    put("path", q["path"] ?: "/")
+                    q["host"]?.takeIf { it.isNotBlank() }?.let { put("host", it) }
+                    q["mode"]?.takeIf { it.isNotBlank() }?.let { put("mode", it) }
+                    q["extra"]?.takeIf { it.isNotBlank() }?.let { rawExtra ->
+                        val extraObj = runCatching { json.parseToJsonElement(rawExtra) as? JsonObject }.getOrNull()
+                        if (extraObj != null) put("extra", extraObj)
+                    }
+                }
+            }
+            "kcp" -> {
+                putJsonObject("kcpSettings") {
+                    q["seed"]?.takeIf { it.isNotBlank() }?.let { put("seed", it) }
+                    putJsonObject("header") {
+                        put("type", q["headertype"]?.takeIf { it.isNotBlank() } ?: "none")
+                    }
+                }
+            }
+            "ws", "websocket" -> {
+                putJsonObject("wsSettings") {
+                    put("path", q["path"] ?: "/")
+                    q["host"]?.takeIf { it.isNotBlank() }?.let { h ->
+                        putJsonObject("headers") { put("Host", h) }
+                    }
+                }
+            }
+            "grpc" -> {
+                putJsonObject("grpcSettings") {
+                    put("serviceName", q["servicename"] ?: q["path"].orEmpty())
+                    if (q["mode"] == "multi") put("multiMode", true)
+                }
+            }
+        }
+    }
+
+    private fun parseQuery(rawQuery: String?): Map<String, String> =
+        rawQuery.orEmpty().split('&').mapNotNull { part ->
+            val idx = part.indexOf('=')
+            if (idx <= 0) return@mapNotNull null
+            URLDecoder.decode(part.substring(0, idx), "UTF-8").lowercase() to
+                URLDecoder.decode(part.substring(idx + 1), "UTF-8")
+        }.toMap()
+
+    private fun decodeB64Loose(text: String): String {
+        val padded = text.replace('-', '+').replace('_', '/').let {
+            if (it.length % 4 == 0) it else it + "=".repeat(4 - it.length % 4)
+        }
+        return String(java.util.Base64.getDecoder().decode(padded), Charsets.UTF_8)
     }
 }
 
@@ -280,11 +414,14 @@ class XrayEngine : VpnEngine {
     @Volatile private var process: Process? = null
     @Volatile private var workDir: File? = null
     @Volatile private var binaryFile: File? = null
+    @Volatile private var logFn: ((String, String, String) -> Unit)? = null
+    private val recentOutput = ArrayDeque<String>(40)
 
     fun isBinaryPackaged(): Boolean = binaryFile?.let { it.exists() && it.canExecute() } == true
 
     override suspend fun initialize(context: EngineInitContext): Result<Unit> = withContext(Dispatchers.IO) {
         workDir = context.workingDir
+        logFn = context.logger
         val bin = File(context.appContext.applicationInfo.nativeLibraryDir, BINARY_NAME)
         binaryFile = bin
         if (!bin.exists()) {
@@ -376,11 +513,30 @@ class XrayEngine : VpnEngine {
             return@withContext Result.failure(err)
         }
         process = proc
+        synchronized(recentOutput) { recentOutput.clear() }
+        Thread {
+            runCatching {
+                proc.inputStream.bufferedReader().useLines { lines ->
+                    lines.forEach { line ->
+                        val clean = line.trim()
+                        if (clean.isNotEmpty()) {
+                            synchronized(recentOutput) {
+                                if (recentOutput.size >= 40) recentOutput.removeFirst()
+                                recentOutput.addLast(clean)
+                            }
+                            logFn?.invoke("D", "xray", clean)
+                        }
+                    }
+                }
+            }
+        }.apply { isDaemon = true; name = "vega-xray-log" }.start()
 
         if (!waitForLoopbackPort(localPort, timeoutMs = 4500L)) {
+            val tailErr = synchronized(recentOutput) { recentOutput.takeLast(3).joinToString(" | ") }
             stopConnection()
-            val err = IllegalStateException("Xray child process failed to open SOCKS5 port 127.0.0.1:$localPort")
-            _statusFlow.value = EngineRuntimeStatus(id, EngineRuntimeStatus.Phase.ERROR, error = VegaError(ErrorCode.ENGINE_INIT_FAILED, err.message!!, engineId = id))
+            val detail = if (tailErr.isNotBlank()) "Xray failed: $tailErr" else "Xray child process failed to open SOCKS5 port 127.0.0.1:$localPort"
+            val err = IllegalStateException(detail)
+            _statusFlow.value = EngineRuntimeStatus(id, EngineRuntimeStatus.Phase.ERROR, error = VegaError(ErrorCode.ENGINE_INIT_FAILED, detail, engineId = id))
             return@withContext Result.failure(err)
         }
 

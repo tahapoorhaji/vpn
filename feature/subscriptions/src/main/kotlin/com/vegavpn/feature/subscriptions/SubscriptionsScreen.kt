@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -31,8 +32,10 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import com.composeunstyled.rememberDialogState
+import com.dokar.sonner.ToastType
 import com.vegavpn.core.database.VegaRepositories
 import com.vegavpn.core.designsystem.LocalVegaColors
+import com.vegavpn.core.designsystem.LocalVegaToaster
 import com.vegavpn.core.designsystem.LtrIsolated
 import com.vegavpn.core.designsystem.MonoMetricText
 import com.vegavpn.core.designsystem.R as DsR
@@ -52,6 +55,8 @@ import com.vegavpn.core.designsystem.VegaStateBanner
 import com.vegavpn.core.designsystem.VegaSwitch
 import com.vegavpn.core.designsystem.VegaTextField
 import com.vegavpn.core.designsystem.VegaTokens
+import com.vegavpn.core.designsystem.showVegaToast
+import com.vegavpn.core.designsystem.vegaFadingEdges
 import com.vegavpn.core.model.SubscriptionModel
 import com.vegavpn.core.parser.ImportAndSubscriptionManager
 import com.vegavpn.core.parser.SubscriptionScheduler
@@ -98,7 +103,10 @@ class SubscriptionsViewModel @Inject constructor(
 @Composable
 fun SubscriptionsScreen(viewModel: SubscriptionsViewModel = hiltViewModel()) {
     val context = LocalContext.current
+    val toaster = LocalVegaToaster.current
     val subs by viewModel.subscriptions.collectAsStateWithLifecycle()
+    val listState = rememberLazyListState()
+    val savedMsg = stringResource(DsR.string.details_saved)
     var name by remember { mutableStateOf("") }
     var url by remember { mutableStateOf("") }
     var wifiOnly by remember { mutableStateOf(true) }
@@ -146,8 +154,10 @@ fun SubscriptionsScreen(viewModel: SubscriptionsViewModel = hiltViewModel()) {
 
     VegaScreenScaffold {
     LazyColumn(
+        state = listState,
         modifier = Modifier
             .fillMaxSize()
+            .vegaFadingEdges(listState)
             .padding(horizontal = VegaTokens.SpaceLg),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
@@ -194,6 +204,7 @@ fun SubscriptionsScreen(viewModel: SubscriptionsViewModel = hiltViewModel()) {
                         viewModel.add(context, name, url.trim(), wifiOnly)
                         name = ""
                         url = ""
+                        toaster?.showVegaToast(savedMsg, ToastType.Success)
                     },
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -209,7 +220,7 @@ fun SubscriptionsScreen(viewModel: SubscriptionsViewModel = hiltViewModel()) {
             }
         }
         items(subs, key = { it.id }) { sub ->
-            TitaniumCard(modifier = Modifier.fillMaxWidth()) {
+            TitaniumCard(modifier = Modifier.fillMaxWidth().animateItem()) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
