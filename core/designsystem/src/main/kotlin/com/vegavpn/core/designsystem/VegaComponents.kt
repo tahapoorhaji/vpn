@@ -307,15 +307,13 @@ fun TitaniumCard(
 }
 
 /**
- * Apple HIG / HyperOS Miuix Inset Grouped Squircle Container:
- * Muted section header with subtle gold micro-dot + single continuous-squircle card
- * containing rows separated by crisp `0.5.dp` inset hairlines.
+ * Arman-inspired calm, minimalist Inset Grouped Squircle Container.
  */
 @Composable
 fun VegaGroupedSection(
     title: String,
     modifier: Modifier = Modifier,
-    goldAccentDot: Boolean = false,
+    accentDot: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val ext = LocalVegaColors.current
@@ -324,20 +322,19 @@ fun VegaGroupedSection(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.padding(start = 14.dp, bottom = 8.dp),
         ) {
-            if (goldAccentDot) {
+            if (accentDot) {
                 Box(
                     modifier = Modifier
                         .size(5.dp)
                         .clip(CircleShape)
-                        .background(ext.gold),
+                        .background(ext.accent),
                 )
                 Spacer(Modifier.width(6.dp))
             }
             Text(
-                text = title.uppercase(),
-                style = MaterialTheme.typography.labelSmall.copy(
-                    fontWeight = FontWeight.SemiBold,
-                    letterSpacing = 0.8.sp,
+                text = title,
+                style = MaterialTheme.typography.labelMedium.copy(
+                    fontWeight = FontWeight.Medium,
                 ),
                 color = ext.textMuted,
             )
@@ -815,9 +812,9 @@ fun VegaFloatingActionButton(
         },
         interactionSource = interaction,
         shape = VegaShapes.button,
-        color = VegaColors.EmeraldPulse,
-        contentColor = Color(0xFF022C22),
-        border = BorderStroke(VegaTokens.HairlineWidth, VegaColors.GoldChampagne.copy(alpha = 0.55f)),
+        color = VegaColors.OceanCyan,
+        contentColor = Color(0xFF041423),
+        border = BorderStroke(VegaTokens.HairlineWidth, VegaColors.OceanGlow.copy(alpha = 0.45f)),
         modifier = modifier
             .size(56.dp)
             .vegaPressScale(targetScale = 0.93f, interactionSource = interaction),
@@ -851,7 +848,7 @@ fun VegaSwitch(
         animationSpec = if (reducedMotion) tween(0) else spring(stiffness = 700f, dampingRatio = 0.78f),
         label = "vegaSwitchThumb",
     )
-    val borderColor = if (checked) VegaColors.GoldChampagne.copy(alpha = 0.42f) else ext.hairlineHighlight
+    val borderColor = if (checked) ext.accent.copy(alpha = 0.5f) else ext.hairlineHighlight
 
     Box(
         modifier = modifier
@@ -871,11 +868,7 @@ fun VegaSwitch(
                 .offset(x = thumbOffset)
                 .size(22.dp)
                 .clip(CircleShape)
-                .background(if (checked) Color(0xFF022C22) else MaterialTheme.colorScheme.onSurfaceVariant)
-                .then(
-                    if (checked) Modifier.border(0.75.dp, VegaColors.GoldChampagne.copy(alpha = 0.72f), CircleShape)
-                    else Modifier,
-                ),
+                .background(if (checked) Color.White else MaterialTheme.colorScheme.onSurfaceVariant),
         )
     }
 }
@@ -894,9 +887,9 @@ fun VegaFilterChip(
     val ext = LocalVegaColors.current
     val haptics = LocalHapticFeedback.current
     val interaction = remember { MutableInteractionSource() }
-    val bg = if (selected) VegaColors.EmeraldPulse.copy(alpha = 0.18f) else MaterialTheme.colorScheme.surface
-    val border = if (selected) ext.goldChampagne.copy(alpha = 0.50f) else ext.hairline
-    val contentColor = if (selected) VegaColors.EmeraldGlow else MaterialTheme.colorScheme.onSurfaceVariant
+    val bg = if (selected) ext.accentSoft else MaterialTheme.colorScheme.surface
+    val border = if (selected) ext.accent.copy(alpha = 0.55f) else ext.hairline
+    val contentColor = if (selected) ext.glow else MaterialTheme.colorScheme.onSurfaceVariant
 
     Surface(
         onClick = {
@@ -1355,13 +1348,10 @@ fun EngineBadge(
     engineId: EngineId,
     modifier: Modifier = Modifier,
 ) {
+    val ext = LocalVegaColors.current
     val badgeColor = when (engineId) {
-        EngineId.SING_BOX -> VegaColors.EmeraldPulse
-        EngineId.XRAY -> VegaColors.CyanAccent
-        EngineId.OPENVPN3 -> VegaColors.AmberCaution
-        EngineId.WIREGUARD -> Color(0xFF38BDF8)
-        EngineId.AMNEZIAWG -> Color(0xFFA78BFA)
-        EngineId.ARMAN_VPN -> Color(0xFFFB7185)
+        EngineId.SING_BOX, EngineId.XRAY, EngineId.WIREGUARD, EngineId.AMNEZIAWG -> ext.glow
+        EngineId.OPENVPN3, EngineId.ARMAN_VPN -> MaterialTheme.colorScheme.onSurfaceVariant
     }
     Row(
         modifier = modifier
@@ -1448,13 +1438,11 @@ fun SmartConnectOrb(
 
     val accentColor by animateColorAsState(
         targetValue = when (visualState) {
-            OrbVisualState.IDLE -> ext.hairlineHighlight
-            OrbVisualState.PROBING -> VegaColors.CyanAccent
-            OrbVisualState.CONNECTING -> VegaColors.EmeraldGlow
-            OrbVisualState.VERIFYING -> VegaColors.EmeraldPulse
-            OrbVisualState.CONNECTED -> VegaColors.EmeraldPulse
-            OrbVisualState.RECONNECTING -> VegaColors.AmberCaution
-            OrbVisualState.ERROR -> VegaColors.CrimsonAlert
+            OrbVisualState.IDLE -> ext.accent.copy(alpha = 0.75f)
+            OrbVisualState.PROBING, OrbVisualState.CONNECTING, OrbVisualState.VERIFYING -> ext.accent
+            OrbVisualState.CONNECTED -> ext.connected
+            OrbVisualState.RECONNECTING -> ext.accent
+            OrbVisualState.ERROR -> ext.danger
         },
         animationSpec = VegaMotion.durationSpec(reducedMotion, 320),
         label = "orbColor",
@@ -1462,8 +1450,8 @@ fun SmartConnectOrb(
 
     val scale by animateFloatAsState(
         targetValue = when (visualState) {
-            OrbVisualState.CONNECTED -> 1.035f
-            OrbVisualState.VERIFYING -> 1.015f
+            OrbVisualState.CONNECTED -> 1.025f
+            OrbVisualState.VERIFYING -> 1.012f
             else -> 1.0f
         },
         animationSpec = VegaMotion.smooth,
@@ -1471,6 +1459,26 @@ fun SmartConnectOrb(
     )
 
     val infinite = rememberInfiniteTransition(label = "orbInfinite")
+    val phase = if (animateActive) {
+        infinite.animateFloat(
+            initialValue = 0f,
+            targetValue = (Math.PI * 2.0).toFloat(),
+            animationSpec = infiniteRepeatable(
+                animation = tween(
+                    durationMillis = when (visualState) {
+                        OrbVisualState.CONNECTING, OrbVisualState.PROBING, OrbVisualState.VERIFYING -> 2400
+                        OrbVisualState.CONNECTED -> 5200
+                        OrbVisualState.RECONNECTING -> 3000
+                        else -> 7600
+                    },
+                    easing = LinearEasing,
+                ),
+            ),
+            label = "orbWavePhase",
+        ).value
+    } else {
+        0.9f
+    }
     val sweepAngle = if (animateActive) {
         infinite.animateFloat(
             initialValue = 0f,
@@ -1478,11 +1486,11 @@ fun SmartConnectOrb(
             animationSpec = infiniteRepeatable(
                 animation = tween(
                     durationMillis = when (visualState) {
-                        OrbVisualState.CONNECTING -> 980
-                        OrbVisualState.PROBING, OrbVisualState.VERIFYING -> 1350
-                        OrbVisualState.RECONNECTING -> 2100
-                        OrbVisualState.CONNECTED -> 5200
-                        else -> 8200
+                        OrbVisualState.CONNECTING -> 1050
+                        OrbVisualState.PROBING, OrbVisualState.VERIFYING -> 1400
+                        OrbVisualState.RECONNECTING -> 2000
+                        OrbVisualState.CONNECTED -> 6800
+                        else -> 11000
                     },
                     easing = LinearEasing,
                 ),
@@ -1494,216 +1502,238 @@ fun SmartConnectOrb(
     }
     val breath = if (animateActive) {
         infinite.animateFloat(
-            initialValue = 0.36f,
-            targetValue = 0.90f,
+            initialValue = 0.45f,
+            targetValue = 0.92f,
             animationSpec = infiniteRepeatable(
-                animation = tween(
-                    durationMillis = if (visualState == OrbVisualState.RECONNECTING) 1200 else 2200,
-                    easing = FastOutSlowInEasing,
-                ),
+                animation = tween(durationMillis = 2400, easing = FastOutSlowInEasing),
                 repeatMode = RepeatMode.Reverse,
             ),
             label = "orbBreath",
         ).value
     } else {
-        0.65f
-    }
-    val errorShakeX = if (animateActive && visualState == OrbVisualState.ERROR) {
-        infinite.animateFloat(
-            initialValue = -3f,
-            targetValue = 3f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(90, easing = LinearEasing),
-                repeatMode = RepeatMode.Reverse,
-            ),
-            label = "orbErrorShake",
-        ).value
-    } else {
-        0f
+        0.68f
     }
 
     val icon = when (visualState) {
         OrbVisualState.CONNECTED -> VegaIcons.ShieldCheck
-        OrbVisualState.RECONNECTING -> VegaIcons.AlertTriangle
+        OrbVisualState.RECONNECTING -> VegaIcons.Refresh
         OrbVisualState.ERROR -> VegaIcons.ShieldAlert
         OrbVisualState.PROBING, OrbVisualState.CONNECTING, OrbVisualState.VERIFYING -> VegaIcons.Zap
         OrbVisualState.IDLE -> VegaIcons.Power
     }
 
+    val wavePath = remember { Path() }
+
     Box(
         modifier = modifier
-            .size(size)
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-                translationX = errorShakeX
-            }
-            .vegaPressScale(targetScale = 0.955f, interactionSource = interaction)
-            .clip(CircleShape)
-            .semantics {
-                contentDescription = "$statusLabel. $actionHint"
-            }
-            .clickable(
-                interactionSource = interaction,
-                indication = null,
-                role = Role.Button,
-            ) {
-                haptics.performHapticFeedback(
-                    if (visualState == OrbVisualState.ERROR) HapticFeedbackType.LongPress else HapticFeedbackType.TextHandleMove,
-                )
-                onClick()
-            },
+            .fillMaxWidth()
+            .height(size),
         contentAlignment = Alignment.Center,
     ) {
+        // Silky Arman-inspired layered flowing wave lines flanking the circular Connect Button
         Canvas(modifier = Modifier.fillMaxSize()) {
-            val radius = this.size.minDimension / 2f
-            val center = Offset(this.size.width / 2f, this.size.height / 2f)
-
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(
-                        accentColor.copy(alpha = if (visualState == OrbVisualState.IDLE) 0.14f else 0.34f * breath),
-                        Color.Transparent,
-                    ),
-                    center = center,
-                    radius = radius,
-                ),
-                radius = radius,
-                center = center,
-            )
-
-            // Optional API 33+ AGSL RuntimeShader emerald ring accent
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-                animateActive &&
-                (visualState == OrbVisualState.CONNECTED || visualState == OrbVisualState.VERIFYING || visualState == OrbVisualState.CONNECTING)
-            ) {
-                createOrbShaderBrush(accentColor, sweepAngle / 60f, this.size)?.let { shaderBrush ->
-                    drawCircle(brush = shaderBrush, radius = radius * 0.96f, center = center)
-                }
+            val w = this.size.width
+            val h = this.size.height
+            val center = Offset(w / 2f, h / 2f)
+            val isActive = visualState == OrbVisualState.CONNECTED
+            val isBusy = visualState == OrbVisualState.PROBING ||
+                visualState == OrbVisualState.CONNECTING ||
+                visualState == OrbVisualState.VERIFYING ||
+                visualState == OrbVisualState.RECONNECTING
+            val baseAmp = when {
+                visualState == OrbVisualState.ERROR -> 3.dp.toPx()
+                isBusy -> 16.dp.toPx()
+                isActive -> 12.dp.toPx()
+                else -> 8.dp.toPx()
             }
-
-            drawCircle(
-                brush = Brush.verticalGradient(
-                    colors = listOf(
-                        if (ext.isDark) VegaColors.SlateElevated else Color.White,
-                        if (ext.isDark) VegaColors.CarbonSurface else VegaColors.LightElevated,
-                    ),
+            val waveAlpha = when {
+                visualState == OrbVisualState.ERROR -> 0.18f
+                isActive -> 0.34f
+                isBusy -> 0.32f
+                else -> 0.16f
+            }
+            val waveBrush = Brush.horizontalGradient(
+                colorStops = arrayOf(
+                    0.0f to Color.Transparent,
+                    0.18f to accentColor.copy(alpha = waveAlpha),
+                    0.50f to accentColor.copy(alpha = waveAlpha * 1.15f),
+                    0.82f to accentColor.copy(alpha = waveAlpha),
+                    1.0f to Color.Transparent,
                 ),
-                radius = radius * 0.72f,
-                center = center,
             )
-
-            drawCircle(
-                color = ext.hairline,
-                radius = radius * 0.80f,
-                center = center,
-                style = Stroke(width = 1.75.dp.toPx()),
+            val waveBrushSoft = Brush.horizontalGradient(
+                colorStops = arrayOf(
+                    0.0f to Color.Transparent,
+                    0.22f to accentColor.copy(alpha = waveAlpha * 0.55f),
+                    0.50f to accentColor.copy(alpha = waveAlpha * 0.65f),
+                    0.78f to accentColor.copy(alpha = waveAlpha * 0.55f),
+                    1.0f to Color.Transparent,
+                ),
             )
+            val steps = 48
+            val dx = w / steps
+            for (layer in 0 until 4) {
+                val freq = 1.6f + layer * 0.48f
+                val layerAmp = baseAmp * (1f - layer * 0.16f)
+                val layerOffset = (layer - 1.5f) * 9.dp.toPx()
+                val layerPhase = phase * (if (layer % 2 == 0) 1f else -1f) + layer * 1.15f
+                wavePath.reset()
+                for (i in 0..steps) {
+                    val x = i * dx
+                    val norm = (i.toFloat() / steps)
+                    val envelope = kotlin.math.sin(norm * Math.PI).toFloat()
+                    val y = center.y + layerOffset +
+                        kotlin.math.sin(norm * Math.PI * 2.0 * freq + layerPhase).toFloat() * layerAmp * envelope
+                    if (i == 0) wavePath.moveTo(x, y) else wavePath.lineTo(x, y)
+                }
+                drawPath(
+                    path = wavePath,
+                    brush = if (layer < 2) waveBrush else waveBrushSoft,
+                    style = Stroke(width = if (layer == 0) 1.6.dp.toPx() else 1.dp.toPx(), cap = StrokeCap.Round),
+                )
+            }
+        }
 
-            // Delicate rotating champagne-gold hairline orbit glint around outer rim
-            rotate(degrees = -sweepAngle * 0.45f, pivot = center) {
-                val goldR = radius * 0.88f
-                val goldSize = Size(goldR * 2f, goldR * 2f)
-                val goldTopLeft = Offset(center.x - goldR, center.y - goldR)
-                drawArc(
-                    brush = Brush.sweepGradient(
+        // Sleek circular Connect Button centered over the flowing waves
+        Box(
+            modifier = Modifier
+                .size(size)
+                .graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                }
+                .vegaPressScale(targetScale = 0.955f, interactionSource = interaction)
+                .clip(CircleShape)
+                .semantics {
+                    contentDescription = "$statusLabel. $actionHint"
+                }
+                .clickable(
+                    interactionSource = interaction,
+                    indication = null,
+                    role = Role.Button,
+                ) {
+                    haptics.performHapticFeedback(
+                        if (visualState == OrbVisualState.ERROR) HapticFeedbackType.LongPress else HapticFeedbackType.TextHandleMove,
+                    )
+                    onClick()
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val radius = this.size.minDimension / 2f
+                val center = Offset(this.size.width / 2f, this.size.height / 2f)
+
+                drawCircle(
+                    brush = Brush.radialGradient(
                         colors = listOf(
-                            Color.Transparent,
-                            ext.goldChampagne.copy(alpha = if (visualState == OrbVisualState.CONNECTED) 0.48f else 0.30f),
+                            accentColor.copy(alpha = if (visualState == OrbVisualState.IDLE) 0.14f else 0.28f * breath),
                             Color.Transparent,
                         ),
                         center = center,
+                        radius = radius,
                     ),
-                    startAngle = 25f,
-                    sweepAngle = 115f,
-                    useCenter = false,
-                    topLeft = goldTopLeft,
-                    size = goldSize,
-                    style = Stroke(width = 0.9.dp.toPx(), cap = StrokeCap.Round),
+                    radius = radius,
+                    center = center,
                 )
-            }
 
-            rotate(degrees = sweepAngle, pivot = center) {
-                val arcRadius = radius * 0.80f
-                val arcSize = Size(arcRadius * 2f, arcRadius * 2f)
-                val topLeft = Offset(center.x - arcRadius, center.y - arcRadius)
-                val arcLen = when (visualState) {
-                    OrbVisualState.CONNECTED -> 305f
-                    OrbVisualState.VERIFYING -> 215f
-                    OrbVisualState.CONNECTING -> 145f
-                    OrbVisualState.PROBING -> 125f
-                    OrbVisualState.RECONNECTING -> 160f
-                    OrbVisualState.ERROR -> 95f
-                    OrbVisualState.IDLE -> 68f
+                // Clean elevated circular disc
+                drawCircle(
+                    brush = Brush.verticalGradient(
+                        colors = listOf(
+                            if (ext.isDark) Color(0xFF1A2540) else Color.White,
+                            if (ext.isDark) Color(0xFF101728) else Color(0xFFF0F4FA),
+                        ),
+                    ),
+                    radius = radius * 0.72f,
+                    center = center,
+                )
+
+                // Calm structural outer ring
+                drawCircle(
+                    color = ext.hairline,
+                    radius = radius * 0.80f,
+                    center = center,
+                    style = Stroke(width = 1.5.dp.toPx()),
+                )
+
+                // Smooth progress/status arc
+                if (visualState != OrbVisualState.IDLE) {
+                    rotate(degrees = sweepAngle, pivot = center) {
+                        val arcRadius = radius * 0.80f
+                        val arcSize = Size(arcRadius * 2f, arcRadius * 2f)
+                        val topLeft = Offset(center.x - arcRadius, center.y - arcRadius)
+                        val arcLen = when (visualState) {
+                            OrbVisualState.CONNECTED -> 320f
+                            OrbVisualState.VERIFYING -> 210f
+                            OrbVisualState.CONNECTING -> 140f
+                            OrbVisualState.PROBING -> 115f
+                            OrbVisualState.RECONNECTING -> 160f
+                            OrbVisualState.ERROR -> 360f
+                            OrbVisualState.IDLE -> 0f
+                        }
+                        drawArc(
+                            brush = if (visualState == OrbVisualState.CONNECTED || visualState == OrbVisualState.ERROR) {
+                                SolidColor(accentColor.copy(alpha = if (visualState == OrbVisualState.CONNECTED) 0.82f else 0.65f))
+                            } else {
+                                Brush.sweepGradient(
+                                    colors = listOf(Color.Transparent, accentColor, accentColor.copy(alpha = 0.2f)),
+                                    center = center,
+                                )
+                            },
+                            startAngle = 0f,
+                            sweepAngle = arcLen,
+                            useCenter = false,
+                            topLeft = topLeft,
+                            size = arcSize,
+                            style = Stroke(width = 2.8.dp.toPx(), cap = StrokeCap.Round),
+                        )
+                    }
                 }
-                drawArc(
-                    brush = Brush.sweepGradient(
-                        colors = listOf(Color.Transparent, accentColor, accentColor.copy(alpha = 0.25f)),
-                        center = center,
-                    ),
-                    startAngle = 0f,
-                    sweepAngle = arcLen,
-                    useCenter = false,
-                    topLeft = topLeft,
-                    size = arcSize,
-                    style = Stroke(width = 3.5.dp.toPx(), cap = StrokeCap.Round),
+
+                // Crisp inner button rim
+                drawCircle(
+                    color = if (visualState == OrbVisualState.IDLE) {
+                        ext.hairlineHighlight.copy(alpha = 0.8f)
+                    } else {
+                        accentColor.copy(alpha = if (visualState == OrbVisualState.CONNECTED) 0.68f else 0.35f)
+                    },
+                    radius = radius * 0.72f,
+                    center = center,
+                    style = Stroke(width = 1.dp.toPx()),
                 )
             }
 
-            // Counter-rotating inner dual-ring lock strictly in VERIFYING state
-            if (visualState == OrbVisualState.VERIFYING) {
-                rotate(degrees = -sweepAngle * 1.4f, pivot = center) {
-                    val innerR = radius * 0.68f
-                    drawArc(
-                        color = VegaColors.CyanAccent.copy(alpha = 0.75f),
-                        startAngle = 0f,
-                        sweepAngle = 110f,
-                        useCenter = false,
-                        topLeft = Offset(center.x - innerR, center.y - innerR),
-                        size = Size(innerR * 2f, innerR * 2f),
-                        style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round),
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
+                modifier = Modifier.padding(horizontal = 22.dp),
+            ) {
+                AnimatedContent(
+                    targetState = icon,
+                    label = "orbIcon",
+                ) { ic ->
+                    Icon(
+                        imageVector = ic,
+                        contentDescription = null,
+                        tint = if (visualState == OrbVisualState.IDLE) ext.glow else accentColor,
+                        modifier = Modifier.size(36.dp),
                     )
                 }
-            }
-
-            drawCircle(
-                color = accentColor.copy(alpha = if (visualState == OrbVisualState.CONNECTED) 0.76f else 0.30f),
-                radius = radius * 0.72f,
-                center = center,
-                style = Stroke(width = 1.dp.toPx()),
-            )
-        }
-
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
-            modifier = Modifier.padding(horizontal = 20.dp),
-        ) {
-            AnimatedContent(
-                targetState = icon,
-                label = "orbIcon",
-            ) { ic ->
-                Icon(
-                    imageVector = ic,
-                    contentDescription = null,
-                    tint = if (visualState == OrbVisualState.IDLE) MaterialTheme.colorScheme.onSurface else accentColor,
-                    modifier = Modifier.size(38.dp),
+                Text(
+                    text = statusLabel,
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(top = 6.dp),
+                )
+                Text(
+                    text = actionHint,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(top = 2.dp),
                 )
             }
-            Text(
-                text = statusLabel,
-                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                color = MaterialTheme.colorScheme.onSurface,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.padding(top = 6.dp),
-            )
-            Text(
-                text = actionHint,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.padding(top = 2.dp),
-            )
         }
     }
 }

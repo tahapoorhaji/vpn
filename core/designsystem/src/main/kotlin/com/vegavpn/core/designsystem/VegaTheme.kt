@@ -37,55 +37,57 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 /**
- * Royal Black-Obsidian (deep volcanic black-violet), Jewel Emerald,
- * and restrained Champagne-Gold vein palette tokens (V2.1).
- * Zero real-time RenderEffect blur — precision elevation steps + metallic hairlines.
+ * Arman-inspired calm, minimalist Dark-First palette (Midnight Ink + Luminous Ocean Cyan).
+ * One cohesive primary accent, soft emerald strictly for Connected status,
+ * restrained coral-red strictly for real errors. Zero yellow/gold, zero purple-black.
  */
 object VegaColors {
-    // Royal Obsidian Black-Violet Surfaces (Dark Mode — Default)
-    val ObsidianVoid = Color(0xFF06050A)
-    val CarbonSurface = Color(0xFF0C0A14)
-    val SlateElevated = Color(0xFF120F1D)
-    val GraphiteRaised = Color(0xFF1A1529)
+    // Deep Midnight-Ink Surfaces (Dark Mode — Default)
+    val ObsidianVoid = Color(0xFF090D16)
+    val CarbonSurface = Color(0xFF0D121F)
+    val SlateElevated = Color(0xFF131A2B)
+    val GraphiteRaised = Color(0xFF1A2338)
 
-    // Jewel Emerald Accents
-    val EmeraldPulse = Color(0xFF10B981)
-    val EmeraldGlow = Color(0xFF34D399)
-    val EmeraldDeep = Color(0xFF064E3B)
+    // Primary Brand Accent (Ocean Cyan / Sapphire)
+    val OceanCyan = Color(0xFF2EA8FF)
+    val OceanGlow = Color(0xFF66C2FF)
+    val OceanDeep = Color(0xFF0E2A47)
 
-    // Subtle Royal Champagne-Gold Veins (restrained, sovereign)
-    val GoldVein = Color(0xFFD4AF37)
-    val GoldChampagne = Color(0xFFE5C76B)
-    val GoldMuted = Color(0xFF8A7231)
+    // Backwards-compatible token aliases unified to primary Ocean Cyan
+    val EmeraldPulse = OceanCyan
+    val EmeraldGlow = OceanGlow
+    val EmeraldDeep = OceanDeep
 
-    val AmberCaution = Color(0xFFF59E0B)
-    val CrimsonAlert = Color(0xFFEF4444)
-    val CyanAccent = Color(0xFF06B6D4)
-    val IndigoAccent = Color(0xFF818CF8)
+    // Dedicated status color strictly for active/verified Connected state
+    val ConnectedGreen = Color(0xFF34D399)
+    val ConnectedGreenDeep = Color(0xFF0B3B2E)
 
-    val TitaniumHairline = Color(0xFF26203A)
-    val TitaniumHighlight = Color(0xFF382F52)
+    val AmberCaution = Color(0xFF94A3B8)
+    val CrimsonAlert = Color(0xFFF87171)
+    val CyanAccent = Color(0xFF38BDF8)
+    val IndigoAccent = Color(0xFF60A5FA)
 
-    val TextPrimary = Color(0xFFF4F3F8)
-    val TextSecondary = Color(0xFFA7A1BC)
-    val TextMuted = Color(0xFF6F6887)
+    val TitaniumHairline = Color(0xFF232E47)
+    val TitaniumHighlight = Color(0xFF303E5E)
 
-    // Refined High-Contrast Light Mode
-    val LightCanvas = Color(0xFFF7F6FA)
+    val TextPrimary = Color(0xFFF8FAFC)
+    val TextSecondary = Color(0xFF94A3B8)
+    val TextMuted = Color(0xFF687791)
+
+    // Ultra-Clean Light Mode
+    val LightCanvas = Color(0xFFF4F6FA)
     val LightSurface = Color(0xFFFFFFFF)
-    val LightElevated = Color(0xFFEFEDF5)
-    val LightHairline = Color(0xFFE4E1EE)
-    val LightTextPrimary = Color(0xFF14111E)
-    val LightTextSecondary = Color(0xFF47415C)
-    val LightTextMuted = Color(0xFF716A87)
-    val LightEmerald = Color(0xFF059669)
-    val LightGoldVein = Color(0xFFB5912A)
+    val LightElevated = Color(0xFFEBEEF5)
+    val LightHairline = Color(0xFFDCE2EE)
+    val LightTextPrimary = Color(0xFF0F172A)
+    val LightTextSecondary = Color(0xFF475569)
+    val LightTextMuted = Color(0xFF76839B)
+    val LightAccent = Color(0xFF0284C7)
+    val LightConnected = Color(0xFF059669)
 }
 
 /**
  * Zero-dependency, JDK 17 compatible G2-continuous smooth-corner Squircle shape.
- * Replaces `com.stoyanvuchev:squircle-shape:5.2.1` (which ships Java 21 / classfile v65 bytecode
- * incompatible with JDK 17 JVM test runners).
  *
  * @param smoothing 0f = circular arc (k = 0.5523), 0.48f = Apple-style squircle, 1f = max superellipse.
  */
@@ -194,37 +196,37 @@ class VegaSquircleShape(
 }
 
 /**
- * Apple-style smooth-corner Squircle shape tokens (zero external deps, JDK 17 safe).
+ * Calm continuous-curvature Squircle shapes (zero external dependencies, JDK 17 safe).
  */
 object VegaShapes {
-    val card: Shape = VegaSquircleShape(radius = 22.dp)
+    val card: Shape = VegaSquircleShape(radius = 20.dp)
     val container: Shape = VegaSquircleShape(radius = 20.dp)
-    val button: Shape = VegaSquircleShape(radius = 16.dp)
+    val button: Shape = VegaSquircleShape(radius = 14.dp)
     val chip: Shape = VegaSquircleShape(radius = 12.dp)
-    val dialog: Shape = VegaSquircleShape(radius = 24.dp)
-    val sheet: Shape = VegaSquircleShape(topStart = 28.dp, topEnd = 28.dp)
-    val navBar: Shape = VegaSquircleShape(radius = 26.dp)
+    val dialog: Shape = VegaSquircleShape(radius = 22.dp)
+    val sheet: Shape = VegaSquircleShape(topStart = 26.dp, topEnd = 26.dp)
+    val navBar: Shape = VegaSquircleShape(radius = 24.dp)
     val pill: Shape = CircleShape
 }
 
 /**
- * Unified physics-based motion specs (Apple HIG / HyperOS responsive spring feel).
+ * Calm, responsive physics-based motion specs.
  */
 object VegaMotion {
     val snappy: SpringSpec<Float> = spring(
-        dampingRatio = 0.84f,
-        stiffness = 520f,
+        dampingRatio = 0.86f,
+        stiffness = 480f,
     )
     val smooth: SpringSpec<Float> = spring(
-        dampingRatio = 0.84f,
-        stiffness = 380f,
+        dampingRatio = 0.86f,
+        stiffness = 340f,
     )
     val gentle: SpringSpec<Float> = spring(
-        dampingRatio = Spring.DampingRatioLowBouncy,
+        dampingRatio = Spring.DampingRatioNoBouncy,
         stiffness = Spring.StiffnessLow,
     )
 
-    fun <T> durationSpec(reducedMotion: Boolean, millis: Int = 240) =
+    fun <T> durationSpec(reducedMotion: Boolean, millis: Int = 220) =
         tween<T>(durationMillis = if (reducedMotion) 0 else millis)
 }
 
@@ -236,20 +238,20 @@ data class VegaExtendedColors(
     val surfaceLow: Color,
     val textMuted: Color,
     val glow: Color,
-    val gold: Color,
-    val goldChampagne: Color,
-    val goldMuted: Color,
+    val accent: Color,
+    val accentSoft: Color,
+    val connected: Color,
     val caution: Color,
     val danger: Color,
     val info: Color,
     val isDark: Boolean,
 ) {
-    /** Subtle top-to-bottom champagne-gold metallic hairline vein for hero cards/dialogs/sheets. */
-    fun heroBorderBrush(accent: Color? = null): Brush = Brush.verticalGradient(
-        colors = if (accent != null) {
-            listOf(accent.copy(alpha = 0.62f), goldChampagne.copy(alpha = 0.24f), hairline)
+    /** Subtle top-to-bottom structural border brush (ocean cyan accent when highlighted). */
+    fun heroBorderBrush(accentColor: Color? = null): Brush = Brush.verticalGradient(
+        colors = if (accentColor != null) {
+            listOf(accentColor.copy(alpha = 0.55f), hairline.copy(alpha = 0.9f), hairline)
         } else {
-            listOf(goldChampagne.copy(alpha = if (isDark) 0.28f else 0.34f), hairline.copy(alpha = 0.9f), hairline)
+            listOf(hairlineHighlight.copy(alpha = if (isDark) 0.72f else 0.9f), hairline)
         },
     )
 }
@@ -261,10 +263,10 @@ val LocalVegaColors = staticCompositionLocalOf {
         elevatedSurface = VegaColors.GraphiteRaised,
         surfaceLow = VegaColors.CarbonSurface,
         textMuted = VegaColors.TextMuted,
-        glow = VegaColors.EmeraldGlow,
-        gold = VegaColors.GoldVein,
-        goldChampagne = VegaColors.GoldChampagne,
-        goldMuted = VegaColors.GoldMuted,
+        glow = VegaColors.OceanGlow,
+        accent = VegaColors.OceanCyan,
+        accentSoft = VegaColors.OceanCyan.copy(alpha = 0.14f),
+        connected = VegaColors.ConnectedGreen,
         caution = VegaColors.AmberCaution,
         danger = VegaColors.CrimsonAlert,
         info = VegaColors.CyanAccent,
@@ -302,14 +304,14 @@ val VegaMonoStyle = TextStyle(
 )
 
 private val DarkColorScheme: ColorScheme = darkColorScheme(
-    primary = VegaColors.EmeraldPulse,
-    onPrimary = Color(0xFF022C22),
-    primaryContainer = VegaColors.EmeraldDeep,
-    onPrimaryContainer = VegaColors.EmeraldGlow,
-    secondary = VegaColors.GoldVein,
-    onSecondary = Color(0xFF1F1600),
-    tertiary = VegaColors.CyanAccent,
-    onTertiary = Color(0xFF042F2E),
+    primary = VegaColors.OceanCyan,
+    onPrimary = Color(0xFF041423),
+    primaryContainer = VegaColors.OceanDeep,
+    onPrimaryContainer = VegaColors.OceanGlow,
+    secondary = VegaColors.CyanAccent,
+    onSecondary = Color(0xFF041826),
+    tertiary = VegaColors.ConnectedGreen,
+    onTertiary = Color(0xFF032319),
     background = VegaColors.ObsidianVoid,
     onBackground = VegaColors.TextPrimary,
     surface = VegaColors.SlateElevated,
@@ -323,13 +325,13 @@ private val DarkColorScheme: ColorScheme = darkColorScheme(
 )
 
 private val LightColorScheme: ColorScheme = lightColorScheme(
-    primary = VegaColors.LightEmerald,
+    primary = VegaColors.LightAccent,
     onPrimary = Color.White,
-    primaryContainer = Color(0xFFD1FAE5),
-    onPrimaryContainer = Color(0xFF064E3B),
-    secondary = VegaColors.LightGoldVein,
+    primaryContainer = Color(0xFFE0F2FE),
+    onPrimaryContainer = Color(0xFF0C4A6E),
+    secondary = Color(0xFF0369A1),
     onSecondary = Color.White,
-    tertiary = Color(0xFF0E7490),
+    tertiary = VegaColors.LightConnected,
     onTertiary = Color.White,
     background = VegaColors.LightCanvas,
     onBackground = VegaColors.LightTextPrimary,
@@ -338,8 +340,8 @@ private val LightColorScheme: ColorScheme = lightColorScheme(
     surfaceVariant = VegaColors.LightElevated,
     onSurfaceVariant = VegaColors.LightTextSecondary,
     outline = VegaColors.LightHairline,
-    outlineVariant = Color(0xFFD6D0E3),
-    error = Color(0xFFB91C1C),
+    outlineVariant = Color(0xFFC8D2E3),
+    error = Color(0xFFDC2626),
     onError = Color.White,
 )
 
@@ -347,9 +349,9 @@ private fun buildTypography(isPersian: Boolean): Typography {
     val family = if (isPersian) VazirmatnFontFamily else InterFontFamily
     val lhScale = if (isPersian) 1.5f else 1.32f
     return Typography(
-        displayLarge = TextStyle(fontFamily = family, fontWeight = FontWeight.Bold, fontSize = 32.sp, lineHeight = (32f * 1.25f).sp),
-        headlineMedium = TextStyle(fontFamily = family, fontWeight = FontWeight.SemiBold, fontSize = 23.sp, lineHeight = (23f * lhScale).sp),
-        titleLarge = TextStyle(fontFamily = family, fontWeight = FontWeight.SemiBold, fontSize = 18.sp, lineHeight = (18f * lhScale).sp),
+        displayLarge = TextStyle(fontFamily = family, fontWeight = FontWeight.Bold, fontSize = 30.sp, lineHeight = (30f * 1.25f).sp),
+        headlineMedium = TextStyle(fontFamily = family, fontWeight = FontWeight.SemiBold, fontSize = 22.sp, lineHeight = (22f * lhScale).sp),
+        titleLarge = TextStyle(fontFamily = family, fontWeight = FontWeight.SemiBold, fontSize = 17.sp, lineHeight = (17f * lhScale).sp),
         titleMedium = TextStyle(fontFamily = family, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, lineHeight = (15f * lhScale).sp),
         bodyLarge = TextStyle(fontFamily = family, fontWeight = FontWeight.Normal, fontSize = 15.sp, lineHeight = (15f * lhScale).sp),
         bodyMedium = TextStyle(fontFamily = family, fontWeight = FontWeight.Normal, fontSize = 13.sp, lineHeight = (13f * lhScale).sp),
@@ -383,10 +385,10 @@ fun VegaTheme(
             elevatedSurface = VegaColors.GraphiteRaised,
             surfaceLow = VegaColors.CarbonSurface,
             textMuted = VegaColors.TextMuted,
-            glow = VegaColors.EmeraldGlow,
-            gold = VegaColors.GoldVein,
-            goldChampagne = VegaColors.GoldChampagne,
-            goldMuted = VegaColors.GoldMuted,
+            glow = VegaColors.OceanGlow,
+            accent = VegaColors.OceanCyan,
+            accentSoft = VegaColors.OceanCyan.copy(alpha = 0.14f),
+            connected = VegaColors.ConnectedGreen,
             caution = VegaColors.AmberCaution,
             danger = VegaColors.CrimsonAlert,
             info = VegaColors.CyanAccent,
@@ -395,17 +397,17 @@ fun VegaTheme(
     } else {
         VegaExtendedColors(
             hairline = VegaColors.LightHairline,
-            hairlineHighlight = Color(0xFFC8C0DA),
+            hairlineHighlight = Color(0xFFBFC9DC),
             elevatedSurface = VegaColors.LightElevated,
-            surfaceLow = Color(0xFFF1EFF7),
+            surfaceLow = Color(0xFFEDF1F7),
             textMuted = VegaColors.LightTextMuted,
-            glow = VegaColors.LightEmerald,
-            gold = VegaColors.LightGoldVein,
-            goldChampagne = Color(0xFFC9A642),
-            goldMuted = Color(0xFF9C7B1F),
-            caution = Color(0xFFD97706),
+            glow = VegaColors.LightAccent,
+            accent = VegaColors.LightAccent,
+            accentSoft = VegaColors.LightAccent.copy(alpha = 0.12f),
+            connected = VegaColors.LightConnected,
+            caution = Color(0xFF64748B),
             danger = Color(0xFFDC2626),
-            info = Color(0xFF0284C7),
+            info = VegaColors.LightAccent,
             isDark = false,
         )
     }

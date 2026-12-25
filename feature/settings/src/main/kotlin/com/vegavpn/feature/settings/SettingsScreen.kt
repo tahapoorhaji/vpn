@@ -175,7 +175,7 @@ fun SettingsScreen(viewModel: SettingsViewModel = hiltViewModel()) {
             VegaSectionHeader(title = stringResource(DsR.string.settings_title), icon = VegaIcons.Settings)
 
             // Language & Theme
-            VegaGroupedSection(title = stringResource(DsR.string.settings_lang_theme), goldAccentDot = true) {
+            VegaGroupedSection(title = stringResource(DsR.string.settings_lang_theme), accentDot = true) {
                 Column(modifier = Modifier.padding(VegaTokens.SpaceLg)) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         AppLanguage.entries.forEach { lang ->

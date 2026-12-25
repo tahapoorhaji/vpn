@@ -303,54 +303,50 @@ fun DashboardScreen(
             Spacer(Modifier.height(12.dp))
         }
 
-        TitaniumCard(
+        Row(
             modifier = Modifier.fillMaxWidth(),
-            hero = true,
-            accentBorder = if (orbState == OrbVisualState.CONNECTED) VegaColors.EmeraldPulse.copy(alpha = 0.55f) else null,
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
         ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                val protected = state.connectionState is ConnectionState.Connected
+                Icon(
+                    imageVector = if (protected) VegaIcons.Lock else VegaIcons.Shield,
+                    contentDescription = null,
+                    tint = if (protected) ext.connected else ext.accent,
+                    modifier = Modifier.size(19.dp),
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = stringResource(DsR.string.brand_name),
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                )
+            }
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .clip(VegaShapes.pill)
+                    .background(MaterialTheme.colorScheme.surface)
+                    .border(VegaTokens.HairlineWidth, ext.hairline, VegaShapes.pill)
+                    .padding(horizontal = 12.dp, vertical = 5.dp),
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    val protected = state.connectionState is ConnectionState.Connected
-                    Icon(
-                        imageVector = if (protected) VegaIcons.Lock else VegaIcons.Shield,
-                        contentDescription = null,
-                        tint = if (protected) VegaColors.EmeraldPulse else ext.goldChampagne,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        text = stringResource(DsR.string.brand_name),
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                    )
-                }
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .clip(VegaShapes.chip)
-                        .background(ext.elevatedSurface)
-                        .border(VegaTokens.HairlineWidth, ext.hairline, VegaShapes.chip)
-                        .padding(horizontal = 10.dp, vertical = 4.dp),
-                ) {
-                    Box(
-                        Modifier
-                            .size(7.dp)
-                            .clip(CircleShape)
-                            .background(if (state.networkAvailable) VegaColors.EmeraldPulse else VegaColors.AmberCaution),
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text(networkText, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
+                Box(
+                    Modifier
+                        .size(7.dp)
+                        .clip(CircleShape)
+                        .background(if (state.networkAvailable) ext.connected else ext.textMuted),
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(networkText, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
 
-        Spacer(Modifier.height(20.dp))
+        Spacer(Modifier.height(22.dp))
 
         Box(
-            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+            modifier = Modifier
+                .fillMaxWidth()
+                .semantics { liveRegion = LiveRegionMode.Polite },
             contentAlignment = Alignment.Center,
         ) {
             SmartConnectOrb(

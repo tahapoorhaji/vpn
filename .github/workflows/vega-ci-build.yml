@@ -6,12 +6,6 @@ on:
   pull_request:
     branches: [ "main", "master" ]
   workflow_dispatch:
-    inputs:
-      fast_package_only:
-        description: "Skip tests/lint/emulator and package Debug/Release APKs + AAB immediately"
-        required: false
-        type: boolean
-        default: false
 
 permissions:
   contents: read
@@ -523,7 +517,6 @@ jobs:
   # Job 2: Compile All Modules (--continue), Detekt, Unit Tests, Roborazzi, Lint
   # =========================================================================
   verify-quality-and-tests:
-    if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.fast_package_only) }}
     needs: [ build-amneziawg, build-xray, build-arman, build-singbox, build-openvpn3, build-tunbridge ]
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -715,7 +708,6 @@ jobs:
   # Job 3: Ubuntu KVM Android Emulator Integration Tests
   # =========================================================================
   emulator-integration-tests:
-    if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.fast_package_only) }}
     needs: [ build-amneziawg, build-xray, build-arman, build-singbox, build-openvpn3, build-tunbridge ]
     runs-on: ubuntu-latest
     timeout-minutes: 35
@@ -772,7 +764,7 @@ jobs:
   # Job 4: Package APKs (Debug + Release ABI Splits) & AAB + 16 KB Check + SHA256
   # =========================================================================
   package-apks-and-reports:
-    needs: [ build-amneziawg, build-xray, build-arman, build-singbox, build-openvpn3, build-tunbridge ]
+    needs: [ build-amneziawg, build-xray, build-arman, build-singbox, build-openvpn3, build-tunbridge, verify-quality-and-tests, emulator-integration-tests ]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:

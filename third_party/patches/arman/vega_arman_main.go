@@ -1,6 +1,9 @@
 package main
 
 import (
+	"context"
+	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"os"
@@ -16,11 +19,124 @@ import (
 	"github.com/armanlife/arman-vpn-client/core/internal/service"
 )
 
-const vegaAccountEmail = "mozilla-account@vega-local"
+const (
+	defaultVegaEmail        = "firefox-account@vega-local"
+	fxaErrnoUnverifiedAcct  = 104
+	fxaErrnoUnverifiedSess  = 138
+)
+
+type fxaExchangeResult struct {
+	Status       string `json:"status"`
+	Email        string `json:"email"`
+	AccessToken  string `json:"access_token"`
+	RefreshToken string `json:"refresh_token"`
+	Scope        string `json:"scope"`
+	ExpiresIn    int    `json:"expires_in"`
+}
+
+func saveTokensToStore(dataDir, email string, creds *fxa.SavedTokens) error {
+	store, err := accounts.OpenStore(dataDir)
+	if err != nil {
+		return fmt.Errorf("open accounts store: %w", err)
+	}
+	targetEmail := strings.TrimSpace(email)
+	if targetEmail == "" {
+		targetEmail = defaultVegaEmail
+	}
+	existing, _ := store.List()
+	for _, acc := range existing {
+		if strings.EqualFold(acc.Email, targetEmail) || acc.Email == defaultVegaEmail {
+			return store.SaveCredentials(acc.ID, creds)
+		}
+	}
+	_, _, err = store.Add(targetEmail, creds, time.Now().UTC())
+	return err
+}
+
+func runFxaExchange(dataDir string) error {
+	sessionToken := strings.TrimSpace(os.Getenv("FXA_SESSION_TOKEN"))
+	if len(sessionToken) != 64 {
+		return errors.New("FXA_SESSION_TOKEN must be a 64-character hex string")
+	}
+	email := strings.TrimSpace(os.Getenv("FXA_EMAIL"))
+	if email == "" {
+		email = defaultVegaEmail
+	}
+
+	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer cancel()
+	ctx, timeoutCancel := context.WithTimeout(ctx, 10*time.Minute)
+	defer timeoutCancel()
+
+	// Poll Mozilla FxA until email/TOTP confirmation completes inside the WebView.
+	for {
+		verified, err := fxa.SessionVerified(ctx, sessionToken)
+		if err == nil && verified {
+			break
+		}
+		if fxa.Errno(err) != 0 {
+			return fmt.Errorf("firefox verification failed: %s", fxa.Message(err))
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(3 * time.Second):
+		}
+	}
+
+	// Exchange verified session token for offline OAuth tokens (retry transient 104/138).
+	var token *fxa.TokenResponse
+	var err error
+	for attempt := 0; ; attempt++ {
+		token, err = fxa.OAuthToken(ctx, sessionToken)
+		errno := fxa.Errno(err)
+		if err == nil || attempt >= 9 ||
+			(errno != fxaErrnoUnverifiedAcct && errno != fxaErrnoUnverifiedSess) {
+			break
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(3 * time.Second):
+		}
+	}
+	if err != nil {
+		return fmt.Errorf("firefox token exchange failed: %s", fxa.Message(err))
+	}
+
+	// End temporary browser session token so Mozilla Connected Services stays clean.
+	_ = fxa.DestroySession(ctx, sessionToken)
+
+	saved := &fxa.SavedTokens{
+		AccessToken:  token.AccessToken,
+		RefreshToken: token.RefreshToken,
+		Scope:        token.Scope,
+		ExpiresIn:    token.ExpiresIn,
+		ObtainedAt:   time.Now().UTC(),
+	}
+	if err := saveTokensToStore(dataDir, email, saved); err != nil {
+		return err
+	}
+
+	out, err := json.Marshal(fxaExchangeResult{
+		Status:       "ok",
+		Email:        email,
+		AccessToken:  token.AccessToken,
+		RefreshToken: token.RefreshToken,
+		Scope:        token.Scope,
+		ExpiresIn:    token.ExpiresIn,
+	})
+	if err != nil {
+		return err
+	}
+	fmt.Println(string(out))
+	return nil
+}
 
 func main() {
 	dataDir := flag.String("data-dir", "", "Data directory for Arman VPN core")
 	socksAddr := flag.String("socks", config.DefaultProxyListen, "Loopback SOCKS5 listen address")
+	fxaExchange := flag.Bool("fxa-exchange", false, "Exchange FXA_SESSION_TOKEN for Firefox Account OAuth tokens and exit")
 	flag.Parse()
 
 	if strings.TrimSpace(*dataDir) == "" {
@@ -32,6 +148,14 @@ func main() {
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "error: resolve data paths: %v\n", err)
 		os.Exit(1)
+	}
+
+	if *fxaExchange {
+		if err := runFxaExchange(paths.Dir); err != nil {
+			fmt.Fprintf(os.Stderr, "error: %v\n", err)
+			os.Exit(1)
+		}
+		return
 	}
 
 	cfg, err := service.LoadConfig(paths, false)
@@ -52,35 +176,20 @@ func main() {
 		os.Exit(1)
 	}
 
-	// Optional Mozilla Account OAuth/session access token supplied by VEGA's Keystore+Tink Vault.
+	// Real Firefox Account OAuth credentials supplied by VEGA's encrypted Vault.
 	// Never fabricated: if absent or rejected upstream, the real daemon reports an authentic error.
 	if token := strings.TrimSpace(os.Getenv("ARMAN_TOKEN")); token != "" {
-		store, err := accounts.OpenStore(paths.Dir)
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "error: open accounts store: %v\n", err)
-			os.Exit(1)
-		}
+		refresh := strings.TrimSpace(os.Getenv("ARMAN_REFRESH_TOKEN"))
+		email := strings.TrimSpace(os.Getenv("FXA_EMAIL"))
 		creds := &fxa.SavedTokens{
-			AccessToken: token,
-			ObtainedAt:  time.Now().UTC(),
+			AccessToken:  token,
+			RefreshToken: refresh,
+			Scope:        "profile vpn",
+			ObtainedAt:   time.Now().UTC(),
 		}
-		existing, _ := store.List()
-		updated := false
-		for _, acc := range existing {
-			if acc.Email == vegaAccountEmail {
-				if err := store.SaveCredentials(acc.ID, creds); err != nil {
-					fmt.Fprintf(os.Stderr, "error: update credentials: %v\n", err)
-					os.Exit(1)
-				}
-				updated = true
-				break
-			}
-		}
-		if !updated {
-			if _, _, err := store.Add(vegaAccountEmail, creds, time.Now().UTC()); err != nil {
-				fmt.Fprintf(os.Stderr, "error: add account token: %v\n", err)
-				os.Exit(1)
-			}
+		if err := saveTokensToStore(paths.Dir, email, creds); err != nil {
+			fmt.Fprintf(os.Stderr, "error: save account token: %v\n", err)
+			os.Exit(1)
 		}
 	}
 

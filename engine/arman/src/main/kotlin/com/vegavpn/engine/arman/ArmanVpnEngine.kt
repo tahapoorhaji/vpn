@@ -156,20 +156,24 @@ class ArmanVpnEngine : VpnEngine {
         }
         val token = request.credentials?.oauthToken
         if (token.isNullOrBlank()) {
-            val err = IllegalStateException("Sign in with a legitimate Mozilla Account in Arman VPN Account screen first.")
+            val err = IllegalStateException("Please sign in with your Firefox Account first.")
             _statusFlow.value = EngineRuntimeStatus(id, EngineRuntimeStatus.Phase.ERROR, error = VegaError(ErrorCode.AUTH_FAILED, err.message!!, engineId = id))
             return@withContext Result.failure(err)
         }
+        val refreshToken = request.credentials?.extraFields?.get("refresh_token").orEmpty()
+        val email = request.credentials?.username.orEmpty()
         val dir = workDir ?: return@withContext Result.failure(IllegalStateException("Engine not initialized"))
         val localPort = ServerSocket(0).use { it.localPort }
 
-        _statusFlow.value = EngineRuntimeStatus(id, EngineRuntimeStatus.Phase.STARTING, "Spawning isolated Arman VPN core on 127.0.0.1:$localPort")
+        _statusFlow.value = EngineRuntimeStatus(id, EngineRuntimeStatus.Phase.STARTING, "Starting Firefox VPN relay on 127.0.0.1:$localPort")
         val proc = runCatching {
             ProcessBuilder(bin.absolutePath, "--data-dir", dir.absolutePath, "--socks", "127.0.0.1:$localPort")
                 .directory(dir)
                 .redirectErrorStream(true)
                 .apply {
                     environment()["ARMAN_TOKEN"] = token
+                    if (refreshToken.isNotBlank()) environment()["ARMAN_REFRESH_TOKEN"] = refreshToken
+                    if (email.isNotBlank()) environment()["FXA_EMAIL"] = email
                     environment()["GOMEMLIMIT"] = if (request.isLowRamDevice) "64MiB" else "128MiB"
                 }
                 .start()
@@ -285,7 +289,75 @@ class ArmanVpnEngine : VpnEngine {
         stopConnection()
     }
 
+    data class FirefoxTokenResult(
+        val email: String,
+        val accessToken: String,
+        val refreshToken: String,
+        val scope: String,
+        val expiresIn: Int,
+    )
+
     companion object {
         const val BINARY_NAME = "libarman_bin.so"
+        const val FXA_LOGIN_URL = "https://accounts.firefox.com/?context=fx_desktop_v3&service=sync&action=email"
+        const val FXA_MOBILE_USER_AGENT = "Mozilla/5.0 (Android 14; Mobile; rv:145.0) Gecko/145.0 Firefox/145.0"
+
+        /**
+         * Exchanges a real Firefox Accounts sessionToken captured from accounts.firefox.com
+         * WebChannel for offline OAuth tokens using the upstream `arman-vpn-client/core/internal/fxa`
+         * Go helper inside `libarman_bin.so --fxa-exchange` (zero manual token pasting, zero secrets in argv).
+         */
+        suspend fun exchangeFirefoxSession(
+            appContext: android.content.Context,
+            email: String,
+            sessionToken: String,
+        ): Result<FirefoxTokenResult> = withContext(Dispatchers.IO) {
+            val bin = File(appContext.applicationInfo.nativeLibraryDir, BINARY_NAME)
+            if (!bin.exists()) {
+                return@withContext Result.failure(IllegalStateException("Firefox VPN helper is not available on this device."))
+            }
+            val dataDir = File(appContext.noBackupFilesDir, "arman_core").apply { mkdirs() }
+            val proc = runCatching {
+                ProcessBuilder(bin.absolutePath, "--data-dir", dataDir.absolutePath, "--fxa-exchange")
+                    .directory(dataDir)
+                    .redirectErrorStream(false)
+                    .apply {
+                        environment()["FXA_SESSION_TOKEN"] = sessionToken
+                        environment()["FXA_EMAIL"] = email
+                        environment()["GOMEMLIMIT"] = "64MiB"
+                    }
+                    .start()
+            }.getOrElse { return@withContext Result.failure(it) }
+
+            try {
+                val stdout = proc.inputStream.bufferedReader().readText().trim()
+                val stderr = proc.errorStream.bufferedReader().readText().trim()
+                val code = proc.waitFor()
+                if (code != 0) {
+                    val msg = stderr.lineSequence().lastOrNull { it.isNotBlank() }?.removePrefix("error:")?.trim()
+                        ?: "Firefox sign-in could not be completed."
+                    return@withContext Result.failure(IllegalStateException(msg))
+                }
+                val line = stdout.lineSequence().lastOrNull { it.trim().startsWith("{") }
+                    ?: return@withContext Result.failure(IllegalStateException("Empty sign-in response."))
+                val obj = org.json.JSONObject(line)
+                val access = obj.optString("access_token")
+                if (access.isBlank()) {
+                    return@withContext Result.failure(IllegalStateException("Missing access token in sign-in response."))
+                }
+                Result.success(
+                    FirefoxTokenResult(
+                        email = obj.optString("email", email),
+                        accessToken = access,
+                        refreshToken = obj.optString("refresh_token"),
+                        scope = obj.optString("scope", "profile vpn"),
+                        expiresIn = obj.optInt("expires_in", 0),
+                    ),
+                )
+            } catch (e: Exception) {
+                runCatching { proc.destroyForcibly() }
+                Result.failure(e)
+            }
+        }
     }
 }

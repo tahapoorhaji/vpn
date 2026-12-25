@@ -361,8 +361,8 @@ private fun ServerRowCard(
         elevated = isDragging,
         hero = item.isActive,
         accentBorder = when {
-            isDragging -> ext.goldChampagne
-            item.isActive -> VegaColors.EmeraldPulse
+            isDragging -> ext.accent
+            item.isActive -> ext.connected
             else -> null
         },
         onClick = onDetails,
@@ -375,7 +375,7 @@ private fun ServerRowCard(
                 Icon(
                     VegaIcons.GripVertical,
                     contentDescription = null,
-                    tint = ext.goldMuted,
+                    tint = ext.textMuted,
                     modifier = dragHandleModifier
                         .size(20.dp)
                         .padding(end = 2.dp),
@@ -413,7 +413,7 @@ private fun ServerRowCard(
             VegaIconButton(
                 icon = VegaIcons.Heart,
                 contentDescription = stringResource(DsR.string.action_favorite),
-                tint = if (item.isFavorite) ext.gold else ext.textMuted,
+                tint = if (item.isFavorite) ext.accent else ext.textMuted,
                 onClick = onFavorite,
                 size = 34.dp,
             )

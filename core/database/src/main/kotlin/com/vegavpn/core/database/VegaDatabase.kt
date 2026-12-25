@@ -161,8 +161,13 @@ object DatabaseModule {
                 object : RoomDatabase.Callback() {
                     override fun onOpen(db: SupportSQLiteDatabase) {
                         super.onOpen(db)
-                        db.execSQL("PRAGMA foreign_keys=ON;")
-                        db.execSQL("PRAGMA secure_delete=ON;")
+                        runCatching { db.setForeignKeyConstraintsEnabled(true) }
+                        // SQLCipher PRAGMAs that return result rows MUST use query(), NEVER execSQL().
+                        runCatching {
+                            db.query("PRAGMA secure_delete=ON;").use { cursor ->
+                                if (cursor.moveToFirst()) cursor.getString(0)
+                            }
+                        }
                     }
                 },
             )

@@ -432,8 +432,8 @@ private fun VegaRootScaffold(
 }
 
 /**
- * Floating continuous-squircle Royal Obsidian bottom navigation capsule
- * with subtle champagne-gold hairline rim and spring-animated Emerald pill indicator.
+ * Minimalist floating continuous-squircle midnight-ink bottom navigation capsule
+ * with crisp hairline border and smooth ocean-cyan active indicator.
  */
 @Composable
 private fun VegaFloatingCapsuleNavBar(
@@ -454,7 +454,7 @@ private fun VegaFloatingCapsuleNavBar(
             modifier = Modifier.fillMaxWidth(),
             shape = VegaShapes.navBar,
             color = ext.surfaceLow.copy(alpha = 0.96f),
-            border = BorderStroke(VegaTokens.HairlineWidth, ext.heroBorderBrush()),
+            border = BorderStroke(VegaTokens.HairlineWidth, ext.hairline),
         ) {
             Row(
                 modifier = Modifier
@@ -466,12 +466,12 @@ private fun VegaFloatingCapsuleNavBar(
                 tabs.forEach { tab ->
                     val selected = isSelected(tab.route)
                     val pillColor by animateColorAsState(
-                        targetValue = if (selected) VegaColors.EmeraldPulse.copy(alpha = 0.16f) else Color.Transparent,
+                        targetValue = if (selected) ext.accentSoft else Color.Transparent,
                         animationSpec = VegaMotion.durationSpec(reducedMotion, 200),
                         label = "navPill",
                     )
                     val tint by animateColorAsState(
-                        targetValue = if (selected) VegaColors.EmeraldGlow else ext.textMuted,
+                        targetValue = if (selected) ext.glow else ext.textMuted,
                         animationSpec = VegaMotion.durationSpec(reducedMotion, 180),
                         label = "navTint",
                     )
@@ -485,7 +485,7 @@ private fun VegaFloatingCapsuleNavBar(
                                 if (selected) {
                                     Modifier.border(
                                         width = 0.6.dp,
-                                        color = ext.goldChampagne.copy(alpha = 0.30f),
+                                        color = ext.accent.copy(alpha = 0.28f),
                                         shape = VegaShapes.button,
                                     )
                                 } else {
@@ -538,20 +538,20 @@ private fun HubMenuScreen(onNavigate: (String) -> Unit) {
     val ext = LocalVegaColors.current
 
     val routingGroup = listOf(
-        HubEntry(DsR.string.hub_import_title, DsR.string.hub_import_desc, VegaIcons.Upload, Routes.IMPORTER),
-        HubEntry(DsR.string.hub_sub_title, DsR.string.hub_sub_desc, VegaIcons.CloudSync, Routes.SUBSCRIPTIONS),
-        HubEntry(DsR.string.hub_arman_title, DsR.string.hub_arman_desc, VegaIcons.User, Routes.ARMAN_ACCOUNT, ext.goldChampagne),
-        HubEntry(DsR.string.hub_engines_title, DsR.string.hub_engines_desc, VegaIcons.Cpu, Routes.ENGINES),
+        HubEntry(DsR.string.hub_import_title, DsR.string.hub_import_desc, VegaIcons.Upload, Routes.IMPORTER, ext.accent),
+        HubEntry(DsR.string.hub_sub_title, DsR.string.hub_sub_desc, VegaIcons.CloudSync, Routes.SUBSCRIPTIONS, ext.accent),
+        HubEntry(DsR.string.hub_arman_title, DsR.string.hub_arman_desc, VegaIcons.User, Routes.ARMAN_ACCOUNT, ext.accent),
+        HubEntry(DsR.string.hub_engines_title, DsR.string.hub_engines_desc, VegaIcons.Cpu, Routes.ENGINES, ext.accent),
     )
     val securityGroup = listOf(
-        HubEntry(DsR.string.hub_vault_title, DsR.string.hub_vault_desc, VegaIcons.Key, Routes.VAULT, ext.goldChampagne),
-        HubEntry(DsR.string.hub_stats_title, DsR.string.hub_stats_desc, VegaIcons.BarChart, Routes.STATS),
-        HubEntry(DsR.string.hub_history_title, DsR.string.hub_history_desc, VegaIcons.History, Routes.HISTORY),
-        HubEntry(DsR.string.hub_diag_title, DsR.string.hub_diag_desc, VegaIcons.Bug, Routes.DIAGNOSTICS),
+        HubEntry(DsR.string.hub_vault_title, DsR.string.hub_vault_desc, VegaIcons.Key, Routes.VAULT, ext.accent),
+        HubEntry(DsR.string.hub_stats_title, DsR.string.hub_stats_desc, VegaIcons.BarChart, Routes.STATS, ext.accent),
+        HubEntry(DsR.string.hub_history_title, DsR.string.hub_history_desc, VegaIcons.History, Routes.HISTORY, ext.accent),
+        HubEntry(DsR.string.hub_diag_title, DsR.string.hub_diag_desc, VegaIcons.Bug, Routes.DIAGNOSTICS, ext.accent),
     )
     val systemGroup = listOf(
-        HubEntry(DsR.string.hub_settings_title, DsR.string.hub_settings_desc, VegaIcons.Settings, Routes.SETTINGS),
-        HubEntry(DsR.string.hub_about_title, DsR.string.hub_about_desc, VegaIcons.Info, Routes.ABOUT),
+        HubEntry(DsR.string.hub_settings_title, DsR.string.hub_settings_desc, VegaIcons.Settings, Routes.SETTINGS, ext.accent),
+        HubEntry(DsR.string.hub_about_title, DsR.string.hub_about_desc, VegaIcons.Info, Routes.ABOUT, ext.accent),
     )
 
     Column(
@@ -563,9 +563,9 @@ private fun HubMenuScreen(onNavigate: (String) -> Unit) {
     ) {
         VegaSectionHeader(title = stringResource(DsR.string.nav_hub), icon = VegaIcons.Grid)
 
-        HubGroupedSection(titleRes = DsR.string.hub_group_routing, entries = routingGroup, goldDot = true, onNavigate = onNavigate)
-        HubGroupedSection(titleRes = DsR.string.hub_group_security, entries = securityGroup, goldDot = false, onNavigate = onNavigate)
-        HubGroupedSection(titleRes = DsR.string.hub_group_system, entries = systemGroup, goldDot = false, onNavigate = onNavigate)
+        HubGroupedSection(titleRes = DsR.string.hub_group_routing, entries = routingGroup, accentDot = false, onNavigate = onNavigate)
+        HubGroupedSection(titleRes = DsR.string.hub_group_security, entries = securityGroup, accentDot = false, onNavigate = onNavigate)
+        HubGroupedSection(titleRes = DsR.string.hub_group_system, entries = systemGroup, accentDot = false, onNavigate = onNavigate)
         Spacer(Modifier.height(20.dp))
     }
 }
@@ -574,12 +574,12 @@ private fun HubMenuScreen(onNavigate: (String) -> Unit) {
 private fun HubGroupedSection(
     titleRes: Int,
     entries: List<HubEntry>,
-    goldDot: Boolean,
+    accentDot: Boolean,
     onNavigate: (String) -> Unit,
 ) {
     val ext = LocalVegaColors.current
     val haptics = LocalHapticFeedback.current
-    VegaGroupedSection(title = stringResource(titleRes), goldAccentDot = goldDot) {
+    VegaGroupedSection(title = stringResource(titleRes), accentDot = accentDot) {
         entries.forEachIndexed { idx, entry ->
             Row(
                 modifier = Modifier

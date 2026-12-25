@@ -1,6 +1,17 @@
 package com.vegavpn.android.screens
 
+import android.annotation.SuppressLint
+import android.content.Context
+import android.webkit.JavascriptInterface
+import android.webkit.WebChromeClient
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -11,6 +22,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -22,9 +34,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -33,15 +50,16 @@ import com.dokar.sonner.ToastType
 import com.vegavpn.core.database.VegaRepositories
 import com.vegavpn.core.designsystem.LocalVegaColors
 import com.vegavpn.core.designsystem.LocalVegaToaster
-import com.vegavpn.core.designsystem.MonoMetricText
+import com.vegavpn.core.designsystem.LtrIsolated
 import com.vegavpn.core.designsystem.R as DsR
 import com.vegavpn.core.designsystem.TitaniumCard
-import com.vegavpn.core.designsystem.VegaColors
 import com.vegavpn.core.designsystem.VegaIcons
 import com.vegavpn.core.designsystem.VegaPrimaryButton
 import com.vegavpn.core.designsystem.VegaScreenScaffold
 import com.vegavpn.core.designsystem.VegaSecondaryButton
 import com.vegavpn.core.designsystem.VegaSectionHeader
+import com.vegavpn.core.designsystem.VegaShapes
+import com.vegavpn.core.designsystem.VegaSpinner
 import com.vegavpn.core.designsystem.VegaStateBanner
 import com.vegavpn.core.designsystem.VegaTextField
 import com.vegavpn.core.designsystem.VegaTokens
@@ -55,68 +73,139 @@ import com.vegavpn.core.model.ProtocolType
 import com.vegavpn.core.model.ResolvedCredentials
 import com.vegavpn.core.model.SecurityType
 import com.vegavpn.core.model.TransportType
+import com.vegavpn.engine.arman.ArmanVpnEngine
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import org.json.JSONObject
 import javax.inject.Inject
+
+sealed interface FirefoxAuthUiState {
+    data object Idle : FirefoxAuthUiState
+    data object Linking : FirefoxAuthUiState
+    data class Error(val message: String) : FirefoxAuthUiState
+}
 
 @HiltViewModel
 class ArmanAccountViewModel @Inject constructor(
     private val repos: VegaRepositories,
 ) : ViewModel() {
-    private val _statusEvent = MutableStateFlow<Boolean?>(null) // true = saved, false = cleared
-    val statusEvent: StateFlow<Boolean?> = _statusEvent.asStateFlow()
+    private val _signedInEmail = MutableStateFlow<String?>(null)
+    val signedInEmail: StateFlow<String?> = _signedInEmail.asStateFlow()
 
     private val _hasSavedToken = MutableStateFlow(false)
     val hasSavedToken: StateFlow<Boolean> = _hasSavedToken.asStateFlow()
 
+    private val _authState = MutableStateFlow<FirefoxAuthUiState>(FirefoxAuthUiState.Idle)
+    val authState: StateFlow<FirefoxAuthUiState> = _authState.asStateFlow()
+
     init {
         viewModelScope.launch {
-            _hasSavedToken.value = !repos.resolveCredential(ARMAN_CRED_ID)?.oauthToken.isNullOrBlank()
+            val cred = repos.resolveCredential(ARMAN_CRED_ID)
+            _hasSavedToken.value = !cred?.oauthToken.isNullOrBlank()
+            _signedInEmail.value = cred?.username?.takeIf { it.isNotBlank() }
         }
     }
 
-    fun saveMozillaSessionToken(token: String) {
+    /**
+     * Exchanges the real FxA WebChannel sessionToken captured from Mozilla's official
+     * accounts.firefox.com page using upstream `arman-vpn-client/core/internal/fxa`.
+     */
+    fun completeBrowserSignIn(
+        context: Context,
+        email: String,
+        sessionToken: String,
+        onFinished: (Boolean) -> Unit,
+    ) {
+        if (_authState.value is FirefoxAuthUiState.Linking) return
+        _authState.value = FirefoxAuthUiState.Linking
+        viewModelScope.launch {
+            val res = ArmanVpnEngine.exchangeFirefoxSession(
+                appContext = context.applicationContext,
+                email = email,
+                sessionToken = sessionToken,
+            )
+            res.onSuccess { tok ->
+                persistTokens(
+                    email = tok.email,
+                    accessToken = tok.accessToken,
+                    refreshToken = tok.refreshToken,
+                    scope = tok.scope,
+                )
+                _authState.value = FirefoxAuthUiState.Idle
+                onFinished(true)
+            }.onFailure { err ->
+                _authState.value = FirefoxAuthUiState.Error(err.message.orEmpty())
+                onFinished(false)
+            }
+        }
+    }
+
+    fun saveManualToken(token: String) {
         if (token.isBlank()) return
         viewModelScope.launch {
-            repos.saveCredential(
-                id = ARMAN_CRED_ID,
-                label = "Arman VPN (Mozilla Account)",
-                kind = CredentialKind.MOZILLA_OAUTH_TOKEN,
-                engineHint = EngineId.ARMAN_VPN,
-                credentials = ResolvedCredentials(oauthToken = token.trim()),
-            )
-            val profile = NormalizedServerProfile(
-                id = ARMAN_PROFILE_ID,
-                canonicalHash = "arman-fastly-default-profile",
-                name = "Arman VPN (Mozilla Fastly)",
-                engineId = EngineId.ARMAN_VPN,
-                protocol = ProtocolType.ARMAN_FASTLY,
-                transport = TransportType.QUIC,
-                security = SecurityType.TLS,
-                host = "mozilla-fastly-gateway",
-                port = 443,
-                credentialProfileId = ARMAN_CRED_ID,
-                authRequirement = AuthRequirement.REQUIRED_MOZILLA_ACCOUNT,
-                capabilityFlags = setOf(CapabilityFlag.FULL_TCP, CapabilityFlag.TLS_ENCRYPTED, CapabilityFlag.RESTRICTED_PORTS, CapabilityFlag.ACCOUNT_BASED),
-                tags = listOf("arman", "restricted-ports"),
-                hasInlineSecrets = false,
-                createdAtEpochMs = System.currentTimeMillis(),
-                updatedAtEpochMs = System.currentTimeMillis(),
-            )
-            repos.saveServer(profile, "arman-managed://mozilla-fastly")
-            _hasSavedToken.value = true
-            _statusEvent.value = true
+            persistTokens(email = "", accessToken = token.trim(), refreshToken = "", scope = "profile vpn")
+            _authState.value = FirefoxAuthUiState.Idle
         }
+    }
+
+    private suspend fun persistTokens(
+        email: String,
+        accessToken: String,
+        refreshToken: String,
+        scope: String,
+    ) {
+        val extras = buildMap {
+            if (refreshToken.isNotBlank()) put("refresh_token", refreshToken)
+            if (scope.isNotBlank()) put("scope", scope)
+        }
+        repos.saveCredential(
+            id = ARMAN_CRED_ID,
+            label = "Firefox Account",
+            kind = CredentialKind.MOZILLA_OAUTH_TOKEN,
+            engineHint = EngineId.ARMAN_VPN,
+            credentials = ResolvedCredentials(
+                username = email.ifBlank { null },
+                oauthToken = accessToken,
+                extraFields = extras,
+            ),
+        )
+        val profile = NormalizedServerProfile(
+            id = ARMAN_PROFILE_ID,
+            canonicalHash = "arman-fastly-default-profile",
+            name = "Firefox Relay",
+            engineId = EngineId.ARMAN_VPN,
+            protocol = ProtocolType.ARMAN_FASTLY,
+            transport = TransportType.QUIC,
+            security = SecurityType.TLS,
+            host = "mozilla-fastly-gateway",
+            port = 443,
+            credentialProfileId = ARMAN_CRED_ID,
+            authRequirement = AuthRequirement.REQUIRED_MOZILLA_ACCOUNT,
+            capabilityFlags = setOf(
+                CapabilityFlag.FULL_TCP,
+                CapabilityFlag.TLS_ENCRYPTED,
+                CapabilityFlag.RESTRICTED_PORTS,
+                CapabilityFlag.ACCOUNT_BASED,
+            ),
+            tags = listOf("firefox", "restricted-ports"),
+            hasInlineSecrets = false,
+            createdAtEpochMs = System.currentTimeMillis(),
+            updatedAtEpochMs = System.currentTimeMillis(),
+        )
+        repos.saveServer(profile, "arman-managed://mozilla-fastly")
+        _hasSavedToken.value = true
+        _signedInEmail.value = email.ifBlank { null }
     }
 
     fun clearToken() {
         viewModelScope.launch {
             repos.deleteCredential(ARMAN_CRED_ID)
             _hasSavedToken.value = false
-            _statusEvent.value = false
+            _signedInEmail.value = null
+            _authState.value = FirefoxAuthUiState.Idle
         }
     }
 
@@ -128,65 +217,121 @@ class ArmanAccountViewModel @Inject constructor(
 
 @Composable
 fun ArmanAccountScreen(viewModel: ArmanAccountViewModel = hiltViewModel()) {
-    val hasToken by viewModel.hasSavedToken.collectAsStateWithLifecycle()
-    val statusEvent by viewModel.statusEvent.collectAsStateWithLifecycle()
-    var tokenInput by remember { mutableStateOf("") }
+    val context = LocalContext.current
     val toaster = LocalVegaToaster.current
+    val ext = LocalVegaColors.current
+
+    val hasToken by viewModel.hasSavedToken.collectAsStateWithLifecycle()
+    val email by viewModel.signedInEmail.collectAsStateWithLifecycle()
+    val authState by viewModel.authState.collectAsStateWithLifecycle()
+
+    var showBrowserDialog by remember { mutableStateOf(false) }
+    var showAdvanced by remember { mutableStateOf(false) }
+    var tokenInput by remember { mutableStateOf("") }
+
     val savedMsg = stringResource(DsR.string.arman_saved_msg)
     val clearedMsg = stringResource(DsR.string.arman_cleared_msg)
+    val failedMsg = stringResource(DsR.string.fxa_sign_in_failed)
 
     VegaScreenScaffold {
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .padding(VegaTokens.SpaceLg),
+                .padding(horizontal = VegaTokens.SpaceLg, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(VegaTokens.SpaceMd),
         ) {
             VegaSectionHeader(title = stringResource(DsR.string.arman_title), icon = VegaIcons.User)
-            TitaniumCard(modifier = Modifier.fillMaxWidth(), accentBorder = VegaColors.AmberCaution.copy(alpha = 0.55f)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(VegaIcons.AlertTriangle, null, tint = VegaColors.AmberCaution, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text(stringResource(DsR.string.arman_distinction_title), style = MaterialTheme.typography.titleMedium, color = VegaColors.AmberCaution)
-                }
-                Spacer(Modifier.height(6.dp))
-                Text(stringResource(DsR.string.arman_disclaimer), style = MaterialTheme.typography.bodyMedium)
-                Spacer(Modifier.height(6.dp))
-                MonoMetricText(stringResource(DsR.string.arman_ports_note), color = VegaColors.AmberCaution, fontSizeSp = 11f)
-                Spacer(Modifier.height(4.dp))
-                Text(stringResource(DsR.string.arman_gaming_excluded), style = MaterialTheme.typography.labelSmall, color = LocalVegaColors.current.textMuted)
-            }
+
+            Text(
+                text = stringResource(DsR.string.arman_disclaimer),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+
             TitaniumCard(modifier = Modifier.fillMaxWidth()) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        if (hasToken) VegaIcons.CheckCircle else VegaIcons.AlertTriangle,
-                        null,
-                        tint = if (hasToken) VegaColors.EmeraldPulse else VegaColors.AmberCaution,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Text(stringResource(if (hasToken) DsR.string.arman_signed_in else DsR.string.arman_signed_out))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(42.dp)
+                            .clip(CircleShape)
+                            .background(if (hasToken) ext.connected.copy(alpha = 0.14f) else ext.accentSoft)
+                            .border(
+                                1.dp,
+                                if (hasToken) ext.connected.copy(alpha = 0.45f) else ext.accent.copy(alpha = 0.35f),
+                                CircleShape,
+                            ),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = if (hasToken) VegaIcons.CheckCircle else VegaIcons.Globe,
+                            contentDescription = null,
+                            tint = if (hasToken) ext.connected else ext.glow,
+                            modifier = Modifier.size(22.dp),
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = stringResource(if (hasToken) DsR.string.arman_signed_in else DsR.string.arman_signed_out),
+                            style = MaterialTheme.typography.titleMedium,
+                        )
+                        if (hasToken && !email.isNullOrBlank()) {
+                            LtrIsolated {
+                                Text(
+                                    text = email.orEmpty(),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = ext.textMuted,
+                                )
+                            }
+                        } else {
+                            Text(
+                                text = stringResource(DsR.string.arman_gaming_excluded),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = ext.textMuted,
+                            )
+                        }
+                    }
                 }
-                Spacer(Modifier.height(10.dp))
-                VegaTextField(
-                    value = tokenInput,
-                    onValueChange = { tokenInput = it },
-                    label = stringResource(DsR.string.arman_token_label),
-                    visualTransformation = PasswordVisualTransformation(),
-                    singleLine = true,
-                )
-                Spacer(Modifier.height(12.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+
+                Spacer(Modifier.height(16.dp))
+
+                when (val st = authState) {
+                    FirefoxAuthUiState.Linking -> {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            VegaSpinner(size = 18.dp)
+                            Text(
+                                text = stringResource(DsR.string.fxa_linking),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                    is FirefoxAuthUiState.Error -> {
+                        VegaStateBanner(
+                            message = st.message.ifBlank { failedMsg },
+                            isError = true,
+                        )
+                        Spacer(Modifier.height(10.dp))
+                    }
+                    FirefoxAuthUiState.Idle -> Unit
+                }
+
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                     VegaPrimaryButton(
-                        text = stringResource(DsR.string.arman_seal_token),
-                        onClick = {
-                            viewModel.saveMozillaSessionToken(tokenInput)
-                            tokenInput = ""
-                            toaster?.showVegaToast(savedMsg, ToastType.Success)
-                        },
-                        enabled = tokenInput.isNotBlank(),
-                        icon = VegaIcons.Key,
+                        text = stringResource(DsR.string.fxa_sign_in_btn),
+                        icon = VegaIcons.Globe,
+                        onClick = { showBrowserDialog = true },
+                        enabled = authState !is FirefoxAuthUiState.Linking,
+                        modifier = Modifier.weight(1f),
                     )
                     if (hasToken) {
                         VegaSecondaryButton(
@@ -198,14 +343,216 @@ fun ArmanAccountScreen(viewModel: ArmanAccountViewModel = hiltViewModel()) {
                         )
                     }
                 }
-                statusEvent?.let { saved ->
-                    Spacer(Modifier.height(10.dp))
-                    VegaStateBanner(
-                        message = if (saved) savedMsg else clearedMsg,
-                        isError = false,
+            }
+
+            // Collapsed advanced fallback — never the primary sign-in UI
+            TitaniumCard(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { showAdvanced = !showAdvanced }
+                        .padding(vertical = 2.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = stringResource(DsR.string.fxa_advanced_toggle),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = ext.textMuted,
                     )
+                    Icon(
+                        imageVector = if (showAdvanced) VegaIcons.ArrowUp else VegaIcons.ArrowDown,
+                        contentDescription = null,
+                        tint = ext.textMuted,
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
+                AnimatedVisibility(visible = showAdvanced) {
+                    Column(modifier = Modifier.padding(top = 12.dp)) {
+                        VegaTextField(
+                            value = tokenInput,
+                            onValueChange = { tokenInput = it },
+                            label = stringResource(DsR.string.arman_token_label),
+                            visualTransformation = PasswordVisualTransformation(),
+                            singleLine = true,
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        VegaSecondaryButton(
+                            text = stringResource(DsR.string.arman_seal_token),
+                            icon = VegaIcons.Key,
+                            enabled = tokenInput.isNotBlank(),
+                            onClick = {
+                                viewModel.saveManualToken(tokenInput)
+                                tokenInput = ""
+                                toaster?.showVegaToast(savedMsg, ToastType.Success)
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
                 }
             }
         }
     }
+
+    if (showBrowserDialog) {
+        FirefoxSignInDialog(
+            isLinking = authState is FirefoxAuthUiState.Linking,
+            onDismiss = { showBrowserDialog = false },
+            onSessionCaptured = { capturedEmail, sessionToken ->
+                viewModel.completeBrowserSignIn(
+                    context = context,
+                    email = capturedEmail,
+                    sessionToken = sessionToken,
+                ) { ok ->
+                    if (ok) {
+                        showBrowserDialog = false
+                        toaster?.showVegaToast(savedMsg, ToastType.Success)
+                    } else {
+                        showBrowserDialog = false
+                        toaster?.showVegaToast(failedMsg, ToastType.Error)
+                    }
+                }
+            },
+        )
+    }
 }
+
+/**
+ * In-app WebView mirroring upstream `arman-vpn-client/app/lib/ui/browser_signin.dart`:
+ * Loads Mozilla's official `accounts.firefox.com` page and listens for the `fxaccounts:login`
+ * WebChannel message so email verification codes, 2FA, and checks happen natively on Mozilla's page.
+ */
+@SuppressLint("SetJavaScriptEnabled")
+@Composable
+private fun FirefoxSignInDialog(
+    isLinking: Boolean,
+    onDismiss: () -> Unit,
+    onSessionCaptured: (email: String, sessionToken: String) -> Unit,
+) {
+    val ext = LocalVegaColors.current
+    val tokenRegex = remember { Regex("^[0-9a-f]{64}$") }
+    var lastToken by remember { mutableStateOf("") }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(MaterialTheme.colorScheme.background),
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(ext.surfaceLow)
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = stringResource(DsR.string.fxa_web_title),
+                    style = MaterialTheme.typography.titleMedium,
+                )
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (isLinking) {
+                        VegaSpinner(size = 16.dp)
+                    }
+                    Box(
+                        modifier = Modifier
+                            .clip(VegaShapes.chip)
+                            .clickable(onClick = onDismiss)
+                            .padding(6.dp),
+                    ) {
+                        Icon(VegaIcons.Close, contentDescription = stringResource(DsR.string.action_close), tint = ext.textMuted, modifier = Modifier.size(20.dp))
+                    }
+                }
+            }
+            AndroidView(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+                factory = { ctx ->
+                    WebView(ctx).apply {
+                        settings.javaScriptEnabled = true
+                        settings.domStorageEnabled = true
+                        settings.userAgentString = ArmanVpnEngine.FXA_MOBILE_USER_AGENT
+                        val webViewRef = this
+
+                        addJavascriptInterface(
+                            object {
+                                @JavascriptInterface
+                                fun postMessage(raw: String) {
+                                    runCatching {
+                                        val wrapper = JSONObject(raw)
+                                        if (wrapper.optString("kind") != "webchannel") return
+                                        val detail = wrapper.optJSONObject("detail") ?: return
+                                        val id = detail.optString("id")
+                                        val msg = detail.optJSONObject("message") ?: return
+                                        val command = msg.optString("command")
+                                        val messageId = msg.opt("messageId")
+                                        when (command) {
+                                            "fxaccounts:fxa_status" -> {
+                                                val js = "window.__vegaReply(${JSONObject.quote(id)}, ${JSONObject.quote(messageId?.toString() ?: "")}, 'fxaccounts:fxa_status', {capabilities:{}, signedInUser:null});"
+                                                webViewRef.post { webViewRef.evaluateJavascript(js, null) }
+                                            }
+                                            "fxaccounts:can_link_account" -> {
+                                                val js = "window.__vegaReply(${JSONObject.quote(id)}, ${JSONObject.quote(messageId?.toString() ?: "")}, 'fxaccounts:can_link_account', {ok:true});"
+                                                webViewRef.post { webViewRef.evaluateJavascript(js, null) }
+                                            }
+                                            "fxaccounts:login", "fxaccounts:oauth_login" -> {
+                                                val data = msg.optJSONObject("data") ?: return
+                                                val tok = data.optString("sessionToken").ifBlank { data.optString("token") }
+                                                if (tokenRegex.matches(tok) && tok != lastToken) {
+                                                    lastToken = tok
+                                                    val em = data.optString("email")
+                                                    webViewRef.post { onSessionCaptured(em, tok) }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            },
+                            "VegaFxaBridge",
+                        )
+
+                        webChromeClient = WebChromeClient()
+                        webViewClient = object : WebViewClient() {
+                            override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
+                                super.onPageStarted(view, url, favicon)
+                                view?.evaluateJavascript(FXA_HOOK_JS, null)
+                            }
+
+                            override fun onPageFinished(view: WebView?, url: String?) {
+                                super.onPageFinished(view, url)
+                                view?.evaluateJavascript(FXA_HOOK_JS, null)
+                            }
+                        }
+                        loadUrl(ArmanVpnEngine.FXA_LOGIN_URL)
+                    }
+                },
+            )
+        }
+    }
+}
+
+private const val FXA_HOOK_JS = """
+(function () {
+  if (window.__vegaHooked) return;
+  window.__vegaHooked = true;
+  var onChannel = function (e) {
+    var d = e.detail;
+    if (typeof d === 'string') { try { d = JSON.parse(d); } catch (err) { return; } }
+    if (d && d.message) {
+      try { VegaFxaBridge.postMessage(JSON.stringify({ kind: 'webchannel', detail: d })); } catch (err) {}
+    }
+  };
+  window.addEventListener('WebChannelMessageToChrome', onChannel);
+  document.addEventListener('WebChannelMessageToChrome', onChannel);
+  window.__vegaReply = function (id, messageId, command, data) {
+    var detail = { id: id, message: { messageId: messageId, command: command, data: data } };
+    window.dispatchEvent(new CustomEvent('WebChannelMessageToContent', { detail: detail }));
+    document.dispatchEvent(new CustomEvent('WebChannelMessageToContent', { detail: detail }));
+  };
+})();
+"""

@@ -1,49 +1,49 @@
 <resources>
     <string name="brand_name">VEGA VPN</string>
-    <string name="brand_tagline">Universal Open-Source VPN &amp; Proxy Hub</string>
+    <string name="brand_tagline">Simple, private, open-source VPN</string>
 
     <!-- Navigation -->
-    <string name="nav_dashboard">Dashboard</string>
+    <string name="nav_dashboard">Home</string>
     <string name="nav_servers">Servers</string>
-    <string name="nav_smart">Smart Connect</string>
-    <string name="nav_hub">Hub</string>
+    <string name="nav_smart">Auto</string>
+    <string name="nav_hub">More</string>
 
     <!-- Connection Status -->
-    <string name="status_unprotected">Unprotected</string>
-    <string name="status_protected">Protected</string>
+    <string name="status_unprotected">Not Connected</string>
+    <string name="status_protected">Connected</string>
     <string name="status_connecting">Connecting</string>
-    <string name="status_probing">Scanning</string>
+    <string name="status_probing">Checking</string>
     <string name="status_verifying">Verifying</string>
     <string name="status_reconnecting">Reconnecting</string>
     <string name="status_waiting_network">Waiting for Network</string>
     <string name="status_disconnecting">Disconnecting</string>
-    <string name="status_error">Attention</string>
+    <string name="status_error">Connection Issue</string>
     <string name="network_offline">Offline</string>
     <string name="network_checking">Checking…</string>
 
-    <string name="orb_tap_connect">Tap to Smart Connect</string>
-    <string name="orb_tap_disconnect">Tap to Disconnect</string>
-    <string name="orb_tap_cancel">Tap to Cancel</string>
+    <string name="orb_tap_connect">Tap to connect</string>
+    <string name="orb_tap_disconnect">Tap to disconnect</string>
+    <string name="orb_tap_cancel">Tap to cancel</string>
 
-    <!-- Verification 3-State -->
-    <string name="verify_unverified">Unverified</string>
+    <!-- Verification Status -->
+    <string name="verify_unverified">Untested</string>
     <string name="verify_network_reachable">Reachable</string>
-    <string name="verify_protocol_validated">Validated</string>
-    <string name="verify_tunnel_verified">TUN Verified</string>
+    <string name="verify_protocol_validated">Ready</string>
+    <string name="verify_tunnel_verified">Verified</string>
     <string name="metric_na">N/A</string>
 
     <!-- Telemetry & Dashboard -->
     <string name="telemetry_download">Download</string>
     <string name="telemetry_upload">Upload</string>
-    <string name="telemetry_duration">Duration</string>
-    <string name="telemetry_total">Session Data</string>
-    <string name="recent_verified">Recent Verified Servers</string>
-    <string name="nodes_count">%1$d nodes</string>
-    <string name="verified_tun_rtt">Verified TUN RTT: %1$d ms</string>
+    <string name="telemetry_duration">Time</string>
+    <string name="telemetry_total">Total</string>
+    <string name="recent_verified">Recent Servers</string>
+    <string name="nodes_count">%1$d servers</string>
+    <string name="verified_tun_rtt">Ping: %1$d ms</string>
     <string name="no_servers_title">No servers yet</string>
-    <string name="no_servers_yet">Import configs, QR codes, folders, ZIP archives, or subscription URLs to get started.</string>
-    <string name="quick_import">Import Configs</string>
-    <string name="live_speed_title">Live Throughput</string>
+    <string name="no_servers_yet">Add a server link, file, QR code, or subscription to get started.</string>
+    <string name="quick_import">Add Server</string>
+    <string name="live_speed_title">Speed</string>
 
     <!-- Common Actions -->
     <string name="action_save">Save</string>
@@ -59,228 +59,233 @@
     <string name="action_favorite">Favorite</string>
 
     <!-- Onboarding -->
-    <string name="onboarding_modes_title">Two Strictly Separated Modes</string>
-    <string name="onboarding_mode_vpn">• Device-Wide VPN Tunnel (sing-box, Xray, OpenVPN 3, WG/AmneziaWG, Arman VPN)</string>
-    <string name="onboarding_mode_split">• Per-App Split-Tunnel Routing (Android VpnService allow/deny list)</string>
-    <string name="onboarding_privacy_note">Zero ads · Zero telemetry · Android Keystore + Tink + SQLCipher</string>
-    <string name="onboarding_start">Get Started</string>
+    <string name="onboarding_modes_title">What you can do</string>
+    <string name="onboarding_mode_vpn">• Connect all your apps through one fast VPN</string>
+    <string name="onboarding_mode_split">• Choose which apps use the VPN</string>
+    <string name="onboarding_privacy_note">No ads. No tracking. Your data stays on your phone.</string>
+    <string name="onboarding_start">Continue</string>
 
     <!-- Servers -->
-    <string name="servers_search_hint">Search name, host, engine…</string>
-    <string name="servers_tab_vpn">VPN Servers (%1$d)</string>
+    <string name="servers_search_hint">Search servers…</string>
+    <string name="servers_tab_vpn">Servers (%1$d)</string>
     <string name="servers_subscriptions">Subscriptions</string>
-    <string name="servers_needs_creds">Needs Vault creds</string>
-    <string name="servers_restricted_ports">Restricted ports</string>
-    <string name="servers_sort_latency">Latency</string>
+    <string name="servers_needs_creds">Sign-in needed</string>
+    <string name="servers_restricted_ports">Web apps only</string>
+    <string name="servers_sort_latency">Fastest</string>
     <string name="servers_sort_name">Name</string>
-    <string name="servers_sort_reliability">Reliability</string>
+    <string name="servers_sort_reliability">Stable</string>
     <string name="servers_filter_all">All</string>
     <string name="servers_filter_favorites">Favorites</string>
-    <string name="servers_empty_filtered">No matching servers found for your search or filter.</string>
+    <string name="servers_empty_filtered">No servers match your filter.</string>
 
     <!-- Server Details -->
-    <string name="details_loading">Loading server…</string>
-    <string name="details_verification">Verification: %1$s</string>
-    <string name="details_overrides">Overrides</string>
-    <string name="details_display_name">Display Name</string>
-    <string name="details_custom_dns">Custom DNS (optional)</string>
+    <string name="details_loading">Loading…</string>
+    <string name="details_verification">Status: %1$s</string>
+    <string name="details_overrides">Custom Options</string>
+    <string name="details_display_name">Server Name</string>
+    <string name="details_custom_dns">Custom DNS</string>
     <string name="details_mtu">MTU (1280–1500)</string>
-    <string name="details_qr">QR Code</string>
-    <string name="details_qr_desc">Shareable offline QR code</string>
-    <string name="details_saved">Server overrides saved.</string>
-    <string name="details_metrics_line">Latency: %1$s · Jitter: %2$s · Loss: %3$s</string>
+    <string name="details_qr">Share QR</string>
+    <string name="details_qr_desc">QR code for sharing</string>
+    <string name="details_saved">Saved</string>
+    <string name="details_metrics_line">Ping: %1$s · Jitter: %2$s · Loss: %3$s</string>
 
     <!-- Importer -->
-    <string name="import_title">Universal Import Hub</string>
-    <string name="import_subtitle">Auto-detects VLESS, VMess, Trojan, SS/SS-2022, Hysteria2, TUIC, AnyTLS, SOCKS5, HTTP, OpenVPN (.ovpn), WireGuard, AmneziaWG, Clash YAML, Base64 bundles, and safe ZIP archives.</string>
+    <string name="import_title">Add Servers</string>
+    <string name="import_subtitle">Paste links, scan a QR code, or pick a config file.</string>
     <string name="import_paste">Paste</string>
     <string name="import_file_zip">File / ZIP</string>
     <string name="import_qr">QR</string>
-    <string name="import_folder">Import Folder (DocumentTree)</string>
-    <string name="import_scan_gallery">Scan Gallery</string>
+    <string name="import_folder">Folder</string>
+    <string name="import_scan_gallery">Gallery</string>
     <string name="import_close_camera">Close Camera</string>
-    <string name="import_raw_title">Paste URI / Config / Base64 / YAML</string>
-    <string name="import_raw_hint">vless://… | .ovpn | WireGuard / AWG .conf</string>
-    <string name="import_submit">Import &amp; Auto-Route</string>
-    <string name="import_sub_title">Add Subscription URL</string>
-    <string name="import_sub_label">Label</string>
-    <string name="import_sub_url">HTTPS Subscription URL</string>
-    <string name="import_sub_submit">Save &amp; Refresh</string>
-    <string name="import_drop_hint">Tip: You can also drop text or config links directly onto this panel.</string>
-    <string name="import_busy">Parsing &amp; encrypting into SQLCipher Vault…</string>
-    <string name="import_report_title">Import Report</string>
-    <string name="import_report_summary">Found=%1$d · Saved=%2$d · Dup=%3$d · Failed=%4$d · %5$dms</string>
+    <string name="import_raw_title">Paste link or config</string>
+    <string name="import_raw_hint">vless://… | .ovpn | .conf</string>
+    <string name="import_submit">Add</string>
+    <string name="import_sub_title">Add Subscription</string>
+    <string name="import_sub_label">Name</string>
+    <string name="import_sub_url">Subscription link</string>
+    <string name="import_sub_submit">Save &amp; Update</string>
+    <string name="import_drop_hint">You can also drop text or links here.</string>
+    <string name="import_busy">Adding servers…</string>
+    <string name="import_report_title">Done</string>
+    <string name="import_report_summary">Found=%1$d · Added=%2$d · Duplicate=%3$d · Skipped=%4$d · %5$dms</string>
 
     <!-- Subscriptions -->
     <string name="sub_title">Subscriptions</string>
     <string name="sub_name_hint">Name</string>
-    <string name="sub_url_hint">Subscription URL (encrypted at rest)</string>
-    <string name="sub_wifi_only">Wi-Fi only auto-refresh (6h)</string>
-    <string name="sub_add_sync">Add &amp; Sync</string>
+    <string name="sub_url_hint">Subscription link</string>
+    <string name="sub_wifi_only">Update on Wi-Fi only</string>
+    <string name="sub_add_sync">Add &amp; Update</string>
     <string name="sub_empty_title">No subscriptions</string>
-    <string name="sub_empty_desc">Add an HTTPS subscription link for encrypted storage and automatic non-destructive refresh.</string>
-    <string name="sub_status_line">%1$d nodes · HTTP %2$s · %3$sms</string>
-    <string name="sub_quota_line">Quota: %1$s / %2$s GB</string>
+    <string name="sub_empty_desc">Add a subscription link to keep your servers updated automatically.</string>
+    <string name="sub_status_line">%1$d servers · HTTP %2$s · %3$sms</string>
+    <string name="sub_quota_line">Used: %1$s / %2$s GB</string>
     <string name="sub_delete_title">Delete subscription?</string>
-    <string name="sub_delete_desc">This will remove “%1$s” and its synced servers from local storage.</string>
+    <string name="sub_delete_desc">Remove “%1$s” and its servers?</string>
 
-    <!-- Vault -->
-    <string name="vault_title">Credential Vault</string>
-    <string name="vault_subtitle">Encrypted with Android Keystore + Google Tink AES256_GCM. Credentials are strictly opt-in and never reused across unrelated servers automatically.</string>
-    <string name="vault_label_hint">Profile Label</string>
-    <string name="vault_user_hint">Username / Account</string>
-    <string name="vault_pass_hint">Password / Passphrase</string>
-    <string name="vault_seal">Seal into Vault</string>
-    <string name="vault_empty_title">Vault is empty</string>
-    <string name="vault_empty_desc">Save reusable OpenVPN credentials or account tokens securely in hardware-backed storage.</string>
-    <string name="vault_meta_line">%1$s · user=%2$s · %3$d linked</string>
-    <string name="vault_biometric_note">Protected by hardware-backed Android Keystore (StrongBox / TEE) and BiometricPrompt support on reveal.</string>
-    <string name="vault_delete_title">Delete credential?</string>
-    <string name="vault_delete_desc">Remove “%1$s” from the Vault? %2$d linked server(s) will be flagged as missing credentials.</string>
+    <!-- Saved Logins -->
+    <string name="vault_title">Saved Logins</string>
+    <string name="vault_subtitle">Keep logins saved privately on your device.</string>
+    <string name="vault_label_hint">Label</string>
+    <string name="vault_user_hint">Username</string>
+    <string name="vault_pass_hint">Password</string>
+    <string name="vault_seal">Save Login</string>
+    <string name="vault_empty_title">No saved logins</string>
+    <string name="vault_empty_desc">Add credentials for servers that ask for a username and password.</string>
+    <string name="vault_meta_line">%1$s · %2$s · %3$d linked</string>
+    <string name="vault_biometric_note">Protected on this device.</string>
+    <string name="vault_delete_title">Delete login?</string>
+    <string name="vault_delete_desc">Remove “%1$s”? %2$d server(s) will need a new login.</string>
 
-    <!-- Arman VPN -->
-    <string name="arman_title">Arman VPN Account</string>
-    <string name="arman_distinction_title">Service Distinction</string>
-    <string name="arman_disclaimer">Arman VPN is an unofficial open-source client routing HTTP/1.1, H2, and H3 via Mozilla Fastly CDN using your Mozilla Account (50 GB/mo quota, restricted ports). It is distinct from paid Mozilla VPN and Firefox browser proxy.</string>
-    <string name="arman_ports_note">TCP: 80, 443, 8080, 8443 | UDP: 80, 443, 3478, 8080, 8443, 49152–65534</string>
-    <string name="arman_gaming_excluded">Automatically excluded from Smart Connect Gaming profile.</string>
-    <string name="arman_signed_in">Mozilla session token stored in Vault</string>
-    <string name="arman_signed_out">Not signed in (no token saved)</string>
-    <string name="arman_token_label">Mozilla Account OAuth / Session Token</string>
-    <string name="arman_seal_token">Seal Token in Vault</string>
-    <string name="arman_sign_out">Sign Out</string>
-    <string name="arman_saved_msg">Session token sealed in Android Keystore + Tink Vault. Ready for Arman core.</string>
-    <string name="arman_cleared_msg">Mozilla Account token cleared from Vault.</string>
+    <!-- Firefox Account -->
+    <string name="arman_title">Firefox Account</string>
+    <string name="arman_distinction_title">About this connection</string>
+    <string name="arman_disclaimer">Sign in with your Firefox Account to connect using Mozilla’s relay service (monthly data limit applies).</string>
+    <string name="arman_ports_note">Standard web ports supported</string>
+    <string name="arman_gaming_excluded">Best for browsing &amp; messaging</string>
+    <string name="arman_signed_in">Signed in</string>
+    <string name="arman_signed_out">Not signed in</string>
+    <string name="arman_token_label">Manual access token</string>
+    <string name="arman_seal_token">Save token</string>
+    <string name="arman_sign_out">Sign out</string>
+    <string name="arman_saved_msg">Firefox Account connected.</string>
+    <string name="arman_cleared_msg">Signed out of Firefox Account.</string>
+    <string name="fxa_sign_in_btn">Sign in with Firefox Account</string>
+    <string name="fxa_linking">Linking your account…</string>
+    <string name="fxa_web_title">Firefox Account</string>
+    <string name="fxa_advanced_toggle">Advanced option</string>
+    <string name="fxa_sign_in_failed">Could not complete sign-in. Please try again.</string>
 
-    <!-- Smart Connect -->
-    <string name="smart_subtitle" formatted="false">7-stage protocol-aware ranking with 60s dwell, 20% hysteresis anti-flap, and 3-state verification.</string>
-    <string name="smart_run_benchmark">Run Live Benchmark</string>
-    <string name="smart_no_candidates">No reachable candidates matched this profile</string>
-    <string name="smart_ranked_count">Ranked %1$d servers</string>
-    <string name="smart_weight_latency">Latency</string>
-    <string name="smart_weight_jitter">Jitter</string>
-    <string name="smart_weight_loss">Packet Loss</string>
-    <string name="smart_weight_throughput">Throughput</string>
-    <string name="smart_weight_security">Security</string>
-    <string name="smart_empty_title">No benchmark run yet</string>
-    <string name="smart_empty_desc">Tap Run Live Benchmark to probe eligible servers safely without opening concurrent full tunnels.</string>
+    <!-- Auto Connect -->
+    <string name="smart_subtitle">Automatically picks the fastest, most reliable server.</string>
+    <string name="smart_run_benchmark">Test Servers</string>
+    <string name="smart_no_candidates">No available servers matched this mode.</string>
+    <string name="smart_ranked_count">%1$d servers checked</string>
+    <string name="smart_weight_latency">Speed</string>
+    <string name="smart_weight_jitter">Smoothness</string>
+    <string name="smart_weight_loss">Stability</string>
+    <string name="smart_weight_throughput">Bandwidth</string>
+    <string name="smart_weight_security">Privacy</string>
+    <string name="smart_empty_title">Ready to test</string>
+    <string name="smart_empty_desc">Tap Test Servers to find the best connection right now.</string>
 
     <!-- Statistics & History -->
-    <string name="stats_title">Statistics</string>
-    <string name="stats_downlink_title">Live Downlink Throughput (KB/s)</string>
-    <string name="stats_latency_title">Latency History by Session (ms)</string>
-    <string name="stats_engine_title">Sessions by Engine</string>
-    <string name="stats_current_rate">Current ↓ %1$d KB/s · ↑ %2$d KB/s</string>
-    <string name="stats_no_chart_data">Connect to a server to populate real throughput and latency charts.</string>
-    <string name="history_title">Connection History</string>
-    <string name="history_empty_title">No sessions recorded</string>
-    <string name="history_empty_desc">Every real VPN connection is logged locally with byte counts and disconnect reason.</string>
+    <string name="stats_title">Usage</string>
+    <string name="stats_downlink_title">Download Speed (KB/s)</string>
+    <string name="stats_latency_title">Ping History (ms)</string>
+    <string name="stats_engine_title">Sessions by Mode</string>
+    <string name="stats_current_rate">Now ↓ %1$d KB/s · ↑ %2$d KB/s</string>
+    <string name="stats_no_chart_data">Connect to a server to see live graphs.</string>
+    <string name="history_title">History</string>
+    <string name="history_empty_title">No connections yet</string>
+    <string name="history_empty_desc">Your recent connections will show up here.</string>
 
-    <!-- Engine Library -->
-    <string name="engines_title">Engine Library</string>
-    <string name="engines_subtitle" formatted="false">All engines share the single VegaVpnService TUN owner. Inactive engines consume 0% CPU and 0 resident processes.</string>
-    <string name="engines_mode_vpn">Device-Wide VPN</string>
-    <string name="engines_via_bridge">via hev-socks5-tunnel</string>
+    <!-- Engines -->
+    <string name="engines_title">Connection Engines</string>
+    <string name="engines_subtitle">VEGA picks the right engine automatically for each server.</string>
+    <string name="engines_mode_vpn">Full device VPN</string>
+    <string name="engines_via_bridge">TUN bridge</string>
 
     <!-- Diagnostics -->
-    <string name="diag_title">Diagnostics &amp; Leak Tests</string>
-    <string name="diag_run_leak">Run IP / DNS Leak Test</string>
-    <string name="diag_testing">Testing…</string>
-    <string name="diag_copy_bundle">Copy Bundle</string>
-    <string name="diag_crashes_title">Offline Crash Records (%1$d)</string>
-    <string name="diag_logs_title">Redacted Live Logs (%1$d)</string>
-    <string name="diag_logs_empty">No diagnostic log entries recorded yet.</string>
-    <string name="diag_ipv6_blocked">Blocked / None</string>
+    <string name="diag_title">Diagnostics</string>
+    <string name="diag_run_leak">Check IP &amp; DNS</string>
+    <string name="diag_testing">Checking…</string>
+    <string name="diag_copy_bundle">Copy Log</string>
+    <string name="diag_crashes_title">Crash Reports (%1$d)</string>
+    <string name="diag_logs_title">Logs (%1$d)</string>
+    <string name="diag_logs_empty">No logs yet.</string>
+    <string name="diag_ipv6_blocked">Blocked</string>
     <string name="diag_ok">OK (%1$d ms)</string>
-    <string name="diag_failed">FAILED</string>
+    <string name="diag_failed">Failed</string>
 
     <!-- Settings -->
     <string name="settings_title">Settings</string>
-    <string name="settings_lang_theme">Language &amp; Appearance</string>
-    <string name="settings_reduced_motion">Reduced Motion Fallback</string>
-    <string name="settings_security">Security &amp; Network</string>
-    <string name="settings_kill_switch">Kill Switch (blackhole during failover)</string>
-    <string name="settings_block_ipv6">Block IPv6 on IPv4-only tunnels</string>
-    <string name="settings_bypass_lan">Bypass LAN / Local Subnets</string>
-    <string name="settings_auto_reconnect">Auto-reconnect on drop</string>
-    <string name="settings_connect_boot">Connect on Boot (opt-in)</string>
-    <string name="settings_always_on">Always-On / Lockdown</string>
-    <string name="settings_battery_guide">Battery Guide</string>
-    <string name="settings_dns_split">DNS &amp; Per-App Split Tunnel</string>
-    <string name="settings_primary_dns">Primary DNS</string>
-    <string name="settings_prefer_doh">Prefer DNS-over-HTTPS (DoH)</string>
-    <string name="settings_packages_hint">Package IDs (one per line)</string>
-    <string name="settings_backup_title">Encrypted Backup (.vegabak)</string>
-    <string name="settings_passphrase_hint">Passphrase (min 8 chars)</string>
-    <string name="settings_backup_short_pass">Passphrase must be at least 8 characters</string>
-    <string name="settings_backup_saved">Encrypted backup (.vegabak) saved</string>
-    <string name="settings_backup_restored">Restored %1$d servers from encrypted backup</string>
+    <string name="settings_lang_theme">Language &amp; Theme</string>
+    <string name="settings_reduced_motion">Reduce animations</string>
+    <string name="settings_security">Connection &amp; Safety</string>
+    <string name="settings_kill_switch">Block internet when switching</string>
+    <string name="settings_block_ipv6">Block IPv6 when unused</string>
+    <string name="settings_bypass_lan">Allow local network</string>
+    <string name="settings_auto_reconnect">Auto-reconnect</string>
+    <string name="settings_connect_boot">Connect on startup</string>
+    <string name="settings_always_on">System VPN Settings</string>
+    <string name="settings_battery_guide">Battery Settings</string>
+    <string name="settings_dns_split">DNS &amp; Apps</string>
+    <string name="settings_primary_dns">DNS server</string>
+    <string name="settings_prefer_doh">Encrypted DNS</string>
+    <string name="settings_packages_hint">App packages (one per line)</string>
+    <string name="settings_backup_title">Backup</string>
+    <string name="settings_passphrase_hint">Backup password (8+ characters)</string>
+    <string name="settings_backup_short_pass">Use at least 8 characters</string>
+    <string name="settings_backup_saved">Backup saved</string>
+    <string name="settings_backup_restored">Restored %1$d servers</string>
     <string name="settings_backup_export_failed">Export failed: %1$s</string>
     <string name="settings_backup_restore_failed">Restore failed: %1$s</string>
-    <string name="settings_backup_read_error">Unable to read backup file</string>
+    <string name="settings_backup_read_error">Could not read backup file</string>
     <string name="settings_theme_dark">Dark</string>
     <string name="settings_theme_light">Light</string>
-    <string name="settings_theme_system">System</string>
-    <string name="settings_split_disabled">Disabled</string>
-    <string name="settings_split_allowlist">Allowlist</string>
-    <string name="settings_split_denylist">Denylist</string>
-    <string name="settings_about_title">About &amp; Zero-Telemetry Privacy</string>
-    <string name="settings_about_body">VEGA VPN · Local-first encrypted hub.\nZero ads · Zero analytics · Zero tracking SDKs · Zero Firebase · Zero mandatory cloud accounts. All configurations, credentials, and logs remain strictly on your device.</string>
+    <string name="settings_theme_system">Auto</string>
+    <string name="settings_split_disabled">All apps</string>
+    <string name="settings_split_allowlist">Only selected</string>
+    <string name="settings_split_denylist">Exclude selected</string>
+    <string name="settings_about_title">About</string>
+    <string name="settings_about_body">VEGA VPN · No ads, no tracking, private by design.</string>
 
     <!-- About & Licenses -->
-    <string name="about_title">About &amp; Open Source Licenses</string>
-    <string name="about_subtitle">VEGA VPN v2.1.0 · Zero Ads · Zero Telemetry · Local-First Encrypted Storage</string>
+    <string name="about_title">About &amp; Licenses</string>
+    <string name="about_subtitle">VEGA VPN v2.2.0</string>
 
-    <!-- Offline Crash Forensics -->
-    <string name="crash_banner_title">Previous Session Crash Detected</string>
-    <string name="crash_banner_desc">A redacted offline diagnostic report was saved locally. Zero data leaves your device.</string>
-    <string name="crash_copy_log">Copy Crash Log</string>
-    <string name="crash_clear_log">Clear</string>
-    <string name="crash_copied_toast">Redacted crash log copied</string>
+    <!-- Offline Crash Report -->
+    <string name="crash_banner_title">Previous session ended unexpectedly</string>
+    <string name="crash_banner_desc">A private log was saved on this phone to help fix the issue.</string>
+    <string name="crash_copy_log">Copy Log</string>
+    <string name="crash_clear_log">Dismiss</string>
+    <string name="crash_copied_toast">Crash log copied</string>
 
-    <!-- Version 2 Controls, Core Picker & Engine Tuning -->
-    <string name="toast_copied">Copied to clipboard</string>
+    <!-- Controls & Advanced -->
+    <string name="toast_copied">Copied</string>
     <string name="toast_clipboard_empty">Clipboard is empty</string>
-    <string name="details_engine_override">Preferred Core Override</string>
-    <string name="details_pick_fastest_core">Auto-Pick Fastest Core (sing-box vs Xray)</string>
-    <string name="details_picking_core">Benchmarking cores…</string>
-    <string name="details_core_picked">Selected faster core: %1$s</string>
-    <string name="details_core_failed">Core comparison failed — keeping current core</string>
-    <string name="smart_priority_order">Profile Priority Order (drag to reorder)</string>
-    <string name="settings_engine_perf_title">Engine Throughput &amp; Anti-DPI Tuning</string>
-    <string name="settings_tun_stack_label">sing-box TUN Stack</string>
-    <string name="settings_stack_mixed">Mixed (Recommended)</string>
-    <string name="settings_stack_system">System (Fastest)</string>
-    <string name="settings_stack_gvisor">gVisor (Strict)</string>
-    <string name="settings_fakeip_dns">FakeIP DNS (faster connection setup)</string>
-    <string name="settings_prefer_ipv4_dns">Prefer IPv4 DNS resolution</string>
-    <string name="settings_tls_fragment">TLS Fragmentation (experimental Anti-DPI)</string>
-    <string name="settings_tls_fragment_toast">TLS Fragmentation enabled — disable if handshake stalls</string>
-    <string name="settings_ovpn_mssfix">OpenVPN Mobile MSSFix (1360)</string>
-    <string name="settings_ovpn_legacy_comp">OpenVPN Legacy Asymmetric Compression</string>
+    <string name="details_engine_override">Connection Core</string>
+    <string name="details_pick_fastest_core">Find fastest core</string>
+    <string name="details_picking_core">Testing…</string>
+    <string name="details_core_picked">Selected: %1$s</string>
+    <string name="details_core_failed">Could not compare cores</string>
+    <string name="smart_priority_order">Mode Priority</string>
+    <string name="settings_engine_perf_title">Advanced Connection Options</string>
+    <string name="settings_tun_stack_label">Network mode</string>
+    <string name="settings_stack_mixed">Balanced</string>
+    <string name="settings_stack_system">Fast</string>
+    <string name="settings_stack_gvisor">Strict</string>
+    <string name="settings_fakeip_dns">Faster DNS</string>
+    <string name="settings_prefer_ipv4_dns">Prefer IPv4 DNS</string>
+    <string name="settings_tls_fragment">TLS fragmentation</string>
+    <string name="settings_tls_fragment_toast">Enabled — turn off if sites fail to load</string>
+    <string name="settings_ovpn_mssfix">OpenVPN mobile MTU</string>
+    <string name="settings_ovpn_legacy_comp">OpenVPN legacy compression</string>
 
-    <!-- Hub Menu -->
-    <string name="hub_group_routing">Routing &amp; Engines</string>
-    <string name="hub_group_security">Security &amp; Forensics</string>
-    <string name="hub_group_system">System</string>
-    <string name="hub_import_title">Universal Import</string>
+    <!-- More Menu -->
+    <string name="hub_group_routing">Connections</string>
+    <string name="hub_group_security">Account &amp; Tools</string>
+    <string name="hub_group_system">App</string>
+    <string name="hub_import_title">Add Servers</string>
     <string name="hub_sub_title">Subscriptions</string>
-    <string name="hub_arman_title">Arman VPN Account</string>
-    <string name="hub_engines_title">Engine Library</string>
-    <string name="hub_vault_title">Credential Vault</string>
-    <string name="hub_stats_title">Statistics</string>
-    <string name="hub_history_title">Connection History</string>
-    <string name="hub_diag_title">Diagnostics &amp; Crashes</string>
-    <string name="hub_settings_title">Settings &amp; Backup</string>
-    <string name="hub_about_title">About &amp; Licenses</string>
-    <string name="hub_import_desc">Clipboard, text, QR camera, folder, safe ZIP</string>
-    <string name="hub_sub_desc">Encrypted URLs, quotas &amp; auto-sync</string>
-    <string name="hub_arman_desc">Mozilla Account session &amp; restricted ports</string>
-    <string name="hub_engines_desc">sing-box, Xray, OpenVPN 3, WG/AWG, Arman</string>
-    <string name="hub_vault_desc">Keystore + Tink AES256_GCM secrets</string>
-    <string name="hub_stats_desc">Vico bandwidth, latency &amp; engine charts</string>
-    <string name="hub_history_desc">Full session audit trail &amp; byte counters</string>
-    <string name="hub_diag_desc">IP/DNS leak test, redacted logs &amp; crash viewer</string>
-    <string name="hub_settings_desc">Split tunnel, DNS, Kill Switch, RTL, .vegabak</string>
-    <string name="hub_about_desc">Automated AboutLibraries &amp; Privacy Policy</string>
+    <string name="hub_arman_title">Firefox Account</string>
+    <string name="hub_engines_title">Engines</string>
+    <string name="hub_vault_title">Saved Logins</string>
+    <string name="hub_stats_title">Usage</string>
+    <string name="hub_history_title">History</string>
+    <string name="hub_diag_title">Diagnostics</string>
+    <string name="hub_settings_title">Settings</string>
+    <string name="hub_about_title">About</string>
+    <string name="hub_import_desc">Links, files, QR codes</string>
+    <string name="hub_sub_desc">Manage server lists</string>
+    <string name="hub_arman_desc">Sign in to connect</string>
+    <string name="hub_engines_desc">Built-in VPN cores</string>
+    <string name="hub_vault_desc">Saved usernames &amp; passwords</string>
+    <string name="hub_stats_desc">Live speed &amp; charts</string>
+    <string name="hub_history_desc">Recent connections</string>
+    <string name="hub_diag_desc">IP check &amp; logs</string>
+    <string name="hub_settings_desc">Theme, language, backup</string>
+    <string name="hub_about_desc">Version &amp; licenses</string>
 </resources>

@@ -54,13 +54,13 @@ fun OnboardingScreen(
         ) {
             Box(
                 modifier = Modifier
-                    .size(88.dp)
+                    .size(84.dp)
                     .clip(CircleShape)
-                    .background(VegaColors.EmeraldPulse.copy(alpha = 0.10f))
-                    .border(1.dp, ext.goldChampagne.copy(alpha = 0.45f), CircleShape),
+                    .background(ext.accentSoft)
+                    .border(1.dp, ext.accent.copy(alpha = 0.42f), CircleShape),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(VegaIcons.ShieldCheck, contentDescription = null, tint = VegaColors.EmeraldGlow, modifier = Modifier.size(46.dp))
+                Icon(VegaIcons.ShieldCheck, contentDescription = null, tint = ext.glow, modifier = Modifier.size(44.dp))
             }
             Spacer(Modifier.height(16.dp))
             Text(stringResource(DsR.string.brand_name), style = MaterialTheme.typography.displayLarge)
