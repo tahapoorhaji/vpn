@@ -29,7 +29,7 @@ class SingBoxConfigTranslatorTest {
         assertTrue(json.contains("\"action\":\"resolve\""))
         assertTrue(json.contains("\"domain_resolver\":\"local-dns\""))
         assertTrue(json.contains("\"stack\":\"mixed\""))
-        assertTrue(json.contains("\"mtu\":9000"))
+        assertTrue(json.contains("\"mtu\":1400"))
         assertFalse("tls fragment must be OFF by default", json.contains("\"fragment\":true"))
     }
 
