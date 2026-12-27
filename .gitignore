@@ -10,6 +10,7 @@ captures/
 .kotlin/
 
 # Signing keys & secrets (NEVER COMMIT)
+signing/
 *.jks
 *.keystore
 signing.properties

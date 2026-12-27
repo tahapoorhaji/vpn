@@ -205,6 +205,23 @@ class VegaInstrumentedTests {
     }
 
     @Test
+    fun vpnNotification_buildsValidVectorIconAndChannel() {
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        val notif = com.vegavpn.core.vpn.VegaVpnService.buildTunnelNotification(
+            context = ctx,
+            title = "VEGA VPN",
+            text = "Protected",
+        )
+        assertEquals(com.vegavpn.core.vpn.VegaVpnService.CHANNEL_ID, notif.channelId)
+        assertTrue("Notification smallIcon must be non-null", notif.smallIcon != null)
+        assertTrue("Notification must expose Disconnect and Switch actions", (notif.actions?.size ?: 0) >= 2)
+        assertTrue(
+            "Notification contentIntent must be non-null or immutable",
+            notif.contentIntent == null || notif.actions.all { it.actionIntent != null },
+        )
+    }
+
+    @Test
     fun mainActivity_coldStartAndFiveSecondStability_zeroCrash() {
         val ctx = ApplicationProvider.getApplicationContext<Context>()
         val recorder = com.vegavpn.core.diagnostics.OfflineCrashRecorder(ctx)

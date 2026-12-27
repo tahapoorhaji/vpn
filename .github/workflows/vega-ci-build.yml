@@ -791,6 +791,30 @@ jobs:
           chmod +x gradlew scripts/*.sh 2>/dev/null || true
           mkdir -p reports
 
+      - name: Decode persistent release keystore (if configured)
+        env:
+          KEYSTORE_B64: ${{ secrets.VEGA_KEYSTORE_BASE64 }}
+          KEYSTORE_PASS: ${{ secrets.VEGA_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.VEGA_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.VEGA_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [[ -n "$KEYSTORE_B64" && -n "$KEYSTORE_PASS" && -n "$KEY_ALIAS" && -n "$KEY_PASS" ]]; then
+            printf '%s' "$KEYSTORE_B64" | tr -d '\r\n ' | base64 --decode > app/vega-release.jks
+            test -s app/vega-release.jks
+            {
+              echo "VEGA_KEYSTORE_PATH=$GITHUB_WORKSPACE/app/vega-release.jks"
+              echo "VEGA_KEYSTORE_PASSWORD=$KEYSTORE_PASS"
+              echo "VEGA_KEY_ALIAS=$KEY_ALIAS"
+              echo "VEGA_KEY_PASSWORD=$KEY_PASS"
+              echo "VEGA_SIGNING_MODE=Persistent Release Keystore"
+            } >> "$GITHUB_ENV"
+            echo "Signing Mode: Persistent Release Keystore (alias configured)"
+          else
+            echo "VEGA_SIGNING_MODE=Ephemeral CI Debug Keystore" >> "$GITHUB_ENV"
+            echo "::warning::VEGA_KEYSTORE_* secrets not configured; falling back to Ephemeral CI Debug Keystore."
+          fi
+
       - name: Build Debug APK (x86_64 + phone ABIs)
         run: |
           set -o pipefail
@@ -806,6 +830,10 @@ jobs:
           set -o pipefail
           ./gradlew :app:bundleRelease --stacktrace 2>&1 | tee reports/ci_bundle_release.log
 
+      - name: Cleanup decoded release keystore
+        if: always()
+        run: rm -f app/vega-release.jks
+
       - name: Verify final APKs (zipalign + ELF 16 KB + SHA256SUMS + sizes)
         run: |
           set -euo pipefail
@@ -816,6 +844,8 @@ jobs:
           cp app/build/outputs/bundle/release/*.aab dist/aab/
 
           echo "=== FINAL APK ALIGNMENT & SIZE REPORT ===" > reports/BUILD_AND_TEST_REPORT.md
+          echo "Signing Mode: **${VEGA_SIGNING_MODE:-Unknown}**" >> reports/BUILD_AND_TEST_REPORT.md
+          echo "Version Code: **$(( ${GITHUB_RUN_NUMBER:-0} + 10 ))**" >> reports/BUILD_AND_TEST_REPORT.md
           echo "Physical Device Verification: **Unverified**" >> reports/BUILD_AND_TEST_REPORT.md
           echo "" >> reports/BUILD_AND_TEST_REPORT.md
           echo "| File | Size (MB) | zipalign |" >> reports/BUILD_AND_TEST_REPORT.md

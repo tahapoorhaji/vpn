@@ -16,6 +16,11 @@ val keystoreProps = Properties().apply {
         keystorePropsFile.inputStream().use { load(it) }
     }
 }
+val envKeystorePath = System.getenv("VEGA_KEYSTORE_PATH")?.takeIf { it.isNotBlank() }
+val envKeystorePassword = System.getenv("VEGA_KEYSTORE_PASSWORD")?.takeIf { it.isNotBlank() }
+val envKeyAlias = System.getenv("VEGA_KEY_ALIAS")?.takeIf { it.isNotBlank() }
+val envKeyPassword = System.getenv("VEGA_KEY_PASSWORD")?.takeIf { it.isNotBlank() }
+val ciRunNumber = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()
 
 android {
     namespace = "com.vegavpn.android"
@@ -26,8 +31,8 @@ android {
         applicationId = "com.vegavpn.android"
         minSdk = 26
         targetSdk = 36
-        versionCode = 5
-        versionName = "2.4.0"
+        versionCode = (ciRunNumber ?: 0) + 10
+        versionName = "2.5.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables { useSupportLibrary = true }
@@ -38,7 +43,15 @@ android {
     }
 
     signingConfigs {
-        if (keystorePropsFile.exists()) {
+        val envKeystoreFile = envKeystorePath?.let { file(it) }?.takeIf { it.exists() }
+        if (envKeystoreFile != null && envKeystorePassword != null && envKeyAlias != null && envKeyPassword != null) {
+            create("release") {
+                storeFile = envKeystoreFile
+                storePassword = envKeystorePassword
+                keyAlias = envKeyAlias
+                keyPassword = envKeyPassword
+            }
+        } else if (keystorePropsFile.exists()) {
             create("release") {
                 storeFile = rootProject.file(keystoreProps.getProperty("storeFile"))
                 storePassword = keystoreProps.getProperty("storePassword")

@@ -560,7 +560,7 @@ class XrayEngine : VpnEngine {
             configDir = File(dir, "tunbridge"),
             tunFd = tunPfd.detachFd(),
             config = TunBridgeController.BridgeConfig(
-                mtu = 8500,
+                mtu = effectiveMtu,
                 socksPort = localPort,
                 socksUsername = socksAuth.username,
                 socksPassword = socksAuth.password,

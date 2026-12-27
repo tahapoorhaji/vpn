@@ -131,10 +131,14 @@ object TunBridgeController {
         }
         ensureNativeLoaded().getOrElse { return Result.failure(it) }
         return runCatching {
+            require(tunFd >= 0) { "Invalid TUN file descriptor: $tunFd" }
             configDir.mkdirs()
             val configFile = File(configDir, "hev-socks5-tunnel.yml")
             configFile.writeText(buildYamlConfig(config))
-            TProxyService.TProxyStartService(configFile.absolutePath, tunFd)
+            val started = TProxyService.TProxyStartService(configFile.absolutePath, tunFd)
+            if (!started) {
+                throw IllegalStateException("TProxyStartService returned false (fd=$tunFd)")
+            }
             running.set(true)
         }
     }

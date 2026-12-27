@@ -54,10 +54,17 @@
 -keep class sh.calvin.reorderable.** { *; }
 -keep class androidx.core.splashscreen.** { *; }
 
-# Native JNI Bridges (libbox, libawg-go, libvega_openvpn3, libhev-socks5-tunnel)
+# Native JNI Bridges & VPN Service (libbox, libawg-go, libvega_openvpn3, libhev-socks5-tunnel)
 -keep class com.vegavpn.engine.** { *; }
--keep class hev.htproxy.TProxyService { *; }
+-keep class com.vegavpn.core.vpn.VegaVpnService { *; }
+-keep class com.vegavpn.core.vpn.VegaBootReceiver { *; }
+-keep class hev.htproxy.** { *; }
 -keep class io.nekohasekai.libbox.** { *; }
+-keep class * implements io.nekohasekai.libbox.PlatformInterface { *; }
+-keep class * implements io.nekohasekai.libbox.CommandServerHandler { *; }
+-keep class * implements io.nekohasekai.libbox.InterfaceUpdateListener { *; }
+-keep class * implements io.nekohasekai.libbox.NetworkInterfaceIterator { *; }
+-keep class * implements io.nekohasekai.libbox.StringIterator { *; }
 -keep class go.** { *; }
 
 # Keep Crash Recorder & Diagnostics intact

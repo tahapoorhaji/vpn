@@ -255,15 +255,20 @@ class VegaVpnService : VpnService(), TunInterfaceProvider, SocketProtector {
     override fun protectSocket(fd: Int): Boolean = runCatching { protect(fd) }.getOrDefault(false)
 
     fun updateForegroundNotification(title: String, content: String) {
+        ensureNotificationChannel()
         val notif = buildNotification(title, content)
-        startForegroundCompat(notif)
+        val nm = getSystemService(NotificationManager::class.java)
+        if (nm != null) {
+            runCatching { nm.notify(NOTIFICATION_ID, notif) }
+                .onFailure { logBuffer.w(TAG, "notify() failed: ${it::class.java.simpleName}: ${it.message}") }
+        }
     }
 
     fun releaseAndStopForeground() {
         closeActiveTun()
         closeBlackhole()
-        stopForeground(STOP_FOREGROUND_REMOVE)
-        stopSelf()
+        runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
+        runCatching { stopSelf() }
     }
 
     override fun onRevoke() {
@@ -296,63 +301,40 @@ class VegaVpnService : VpnService(), TunInterfaceProvider, SocketProtector {
     }
 
     private fun startForegroundCompat(notification: Notification) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
-        } else {
-            startForeground(NOTIFICATION_ID, notification)
-        }
-    }
-
-    private fun ensureNotificationChannel() {
-        val nm = getSystemService(NotificationManager::class.java) ?: return
-        val existing = nm.getNotificationChannel(CHANNEL_ID)
-        if (existing == null) {
-            val channel = NotificationChannel(
-                CHANNEL_ID,
-                "Active VPN Tunnel",
-                NotificationManager.IMPORTANCE_LOW,
-            ).apply {
-                description = "Displays active VEGA VPN connection status and quick controls"
-                setShowBadge(false)
+        ensureNotificationChannel()
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+            } else {
+                startForeground(NOTIFICATION_ID, notification)
             }
-            nm.createNotificationChannel(channel)
+        }.onFailure { err ->
+            logBuffer.e(TAG, "startForeground failed (${err::class.java.simpleName}): ${err.message}", err)
         }
     }
 
-    private fun buildNotification(title: String, text: String): Notification {
-        val launchIntent = packageManager.getLaunchIntentForPackage(packageName)
-        val contentPending = launchIntent?.let {
-            PendingIntent.getActivity(
-                this,
-                0,
-                it,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-            )
+    fun ensureNotificationChannel() {
+        runCatching {
+            val nm = getSystemService(NotificationManager::class.java) ?: return
+            val existing = nm.getNotificationChannel(CHANNEL_ID)
+            if (existing == null) {
+                val channel = NotificationChannel(
+                    CHANNEL_ID,
+                    "Active VPN Tunnel",
+                    NotificationManager.IMPORTANCE_LOW,
+                ).apply {
+                    description = "Displays active VEGA VPN connection status and quick controls"
+                    setShowBadge(false)
+                }
+                nm.createNotificationChannel(channel)
+            }
+        }.onFailure { err ->
+            logBuffer.w(TAG, "ensureNotificationChannel failed: ${err.message}")
         }
-        val disconnectPending = PendingIntent.getService(
-            this,
-            1,
-            Intent(this, VegaVpnService::class.java).setAction(ACTION_DISCONNECT),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
-        val switchPending = PendingIntent.getService(
-            this,
-            2,
-            Intent(this, VegaVpnService::class.java).setAction(ACTION_SWITCH_NEXT),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
-        return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.ic_lock_lock)
-            .setContentTitle(title)
-            .setContentText(text)
-            .setOngoing(true)
-            .setOnlyAlertOnce(true)
-            .setSilent(true)
-            .setContentIntent(contentPending)
-            .addAction(0, "Disconnect", disconnectPending)
-            .addAction(0, "Switch", switchPending)
-            .build()
     }
+
+    fun buildNotification(title: String, text: String): Notification =
+        buildTunnelNotification(this, title, text)
 
     companion object {
         private const val TAG = "VegaVpnService"
@@ -360,6 +342,41 @@ class VegaVpnService : VpnService(), TunInterfaceProvider, SocketProtector {
         const val NOTIFICATION_ID = 4201
         const val ACTION_DISCONNECT = "com.vegavpn.android.action.DISCONNECT"
         const val ACTION_SWITCH_NEXT = "com.vegavpn.android.action.SWITCH_NEXT"
+
+        fun buildTunnelNotification(context: Context, title: String, text: String): Notification {
+            val launchIntent = context.packageManager.getLaunchIntentForPackage(context.packageName)
+            val contentPending = launchIntent?.let {
+                PendingIntent.getActivity(
+                    context,
+                    0,
+                    it,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                )
+            }
+            val disconnectPending = PendingIntent.getService(
+                context,
+                1,
+                Intent(context, VegaVpnService::class.java).setAction(ACTION_DISCONNECT),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+            val switchPending = PendingIntent.getService(
+                context,
+                2,
+                Intent(context, VegaVpnService::class.java).setAction(ACTION_SWITCH_NEXT),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+            return NotificationCompat.Builder(context, CHANNEL_ID)
+                .setSmallIcon(R.drawable.ic_vpn_notification)
+                .setContentTitle(title)
+                .setContentText(text)
+                .setOngoing(true)
+                .setOnlyAlertOnce(true)
+                .setSilent(true)
+                .setContentIntent(contentPending)
+                .addAction(0, "Disconnect", disconnectPending)
+                .addAction(0, "Switch", switchPending)
+                .build()
+        }
     }
 }
 

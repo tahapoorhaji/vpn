@@ -223,72 +223,91 @@ class SingBoxEngine : VpnEngine {
                 handlerClass.classLoader,
                 arrayOf(handlerClass),
             ) { _, method, args ->
-                when (method.name) {
-                    "serviceStop" -> {
-                        _statusFlow.value = EngineRuntimeStatus(id, EngineRuntimeStatus.Phase.STOPPED)
-                        null
-                    }
-                    "serviceReload" -> null
-                    "getSystemProxyStatus" -> runCatching {
-                        sysProxyClass?.getDeclaredConstructor()?.newInstance()?.also { s ->
-                            runCatching { sysProxyClass.getMethod("setAvailable", Boolean::class.javaPrimitiveType).invoke(s, false) }
-                            runCatching { sysProxyClass.getMethod("setEnabled", Boolean::class.javaPrimitiveType).invoke(s, false) }
+                try {
+                    when (method.name) {
+                        "serviceStop" -> {
+                            _statusFlow.value = EngineRuntimeStatus(id, EngineRuntimeStatus.Phase.STOPPED)
+                            null
                         }
-                    }.getOrNull()
-                    "setSystemProxyEnabled" -> null
-                    "triggerNativeCrash" -> null
-                    "writeDebugMessage" -> {
-                        val line = args?.getOrNull(0) as? String
-                        if (!line.isNullOrBlank()) logFn?.invoke("D", "libbox", line)
-                        null
+                        "serviceReload" -> null
+                        "getSystemProxyStatus" -> runCatching {
+                            sysProxyClass?.getDeclaredConstructor()?.newInstance()?.also { s ->
+                                runCatching { sysProxyClass.getMethod("setAvailable", Boolean::class.javaPrimitiveType).invoke(s, false) }
+                                runCatching { sysProxyClass.getMethod("setEnabled", Boolean::class.javaPrimitiveType).invoke(s, false) }
+                            }
+                        }.getOrNull()
+                        "setSystemProxyEnabled" -> null
+                        "triggerNativeCrash" -> null
+                        "writeDebugMessage" -> {
+                            val line = args?.getOrNull(0) as? String
+                            if (!line.isNullOrBlank()) logFn?.invoke("D", "libbox", line)
+                            null
+                        }
+                        "connectSSHAgent" -> -1
+                        else -> defaultReturn(method.returnType)
                     }
-                    "connectSSHAgent" -> -1
-                    else -> defaultReturn(method.returnType)
+                } catch (t: Throwable) {
+                    logFn?.invoke("E", "libbox-handler", "${method.name} failed: ${t::class.java.simpleName}: ${t.message}")
+                    defaultReturn(method.returnType)
                 }
             }
 
+            var lastOpenTunError: Throwable? = null
             val platformProxy = Proxy.newProxyInstance(
                 platformInterfaceClass.classLoader,
                 arrayOf(platformInterfaceClass),
             ) { _, method, args ->
-                when (method.name) {
-                    "autoDetectInterfaceControl" -> {
-                        val fd = (args?.getOrNull(0) as? Int) ?: -1
-                        if (fd >= 0) protector.protectSocket(fd)
-                        null
+                try {
+                    when (method.name) {
+                        "autoDetectInterfaceControl" -> {
+                            val fd = (args?.getOrNull(0) as? Int) ?: -1
+                            if (fd >= 0) protector.protectSocket(fd)
+                            null
+                        }
+                        "openTun" -> {
+                            val libboxOpts = args?.getOrNull(0)
+                            val parsedV4 = readFirstPrefix(libboxOpts, "getInet4Address")
+                            val parsedV6 = readFirstPrefix(libboxOpts, "getInet6Address")
+                            val parsedDns = readStringIterator(libboxOpts, "getDNSServerAddress")
+                            val parsedMtu = readIntMethod(libboxOpts, "getMTU")?.takeIf { it in 1280..1500 } ?: effectiveMtu
+                            val tunResult = tunProvider.openTun(
+                                TunOptions(
+                                    sessionName = "VEGA · ${request.profile.name}",
+                                    mtu = parsedMtu,
+                                    ipv4Address = parsedV4?.first?.substringBefore('/')?.trim() ?: "172.19.0.1",
+                                    ipv4Prefix = parsedV4?.second ?: 30,
+                                    ipv6Address = if (request.settings.blockIpv6OnIpv4Only) null else parsedV6?.first?.substringBefore('/')?.trim(),
+                                    ipv6Prefix = parsedV6?.second ?: 126,
+                                    dnsServers = (parsedDns + listOfNotNull(request.profile.customDns, request.settings.primaryDns, request.settings.secondaryDns)).distinct(),
+                                    bypassLan = request.settings.bypassLan,
+                                    blockIpv6OnIpv4Only = request.settings.blockIpv6OnIpv4Only,
+                                    splitTunnelMode = request.settings.splitTunnelMode,
+                                    splitTunnelPackages = request.settings.splitTunnelPackages,
+                                ),
+                            )
+                            val pfd = tunResult.getOrElse { err ->
+                                lastOpenTunError = err
+                                logFn?.invoke("E", "sing-box", "openTun failed: ${err::class.java.simpleName}: ${err.message}")
+                                return@newProxyInstance -1
+                            }
+                            val fd = pfd.detachFd()
+                            ownedTunFd = fd
+                            fd
+                        }
+                        "usePlatformAutoDetectInterfaceControl" -> true
+                        "useProcFS", "underNetworkExtension", "underAppStore", "includeAllNetworks", "usePlatformShell", "usePlatformBridge" -> false
+                        "tailscaleHostname", "readSystemSSHHostKey", "lookupSFTPServer", "packageNameByUid" -> ""
+                        "uidByPackageName" -> -1
+                        "getInterfaces" -> emptyNetIfIter
+                        "systemCertificates" -> null
+                        "localDNSTransport", "findConnectionOwner", "readWIFIState", "openShellSession", "lookupUser", "createBridge" -> null
+                        "clearDNSCache", "sendNotification", "cancelNotification", "startDefaultInterfaceMonitor", "closeDefaultInterfaceMonitor", "startNeighborMonitor", "closeNeighborMonitor", "registerMyInterface", "checkPlatformShell" -> null
+                        else -> defaultReturn(method.returnType)
                     }
-                    "openTun" -> {
-                        val libboxOpts = args?.getOrNull(0)
-                        val parsedV4 = readFirstPrefix(libboxOpts, "getInet4Address")
-                        val parsedV6 = readFirstPrefix(libboxOpts, "getInet6Address")
-                        val parsedDns = readStringIterator(libboxOpts, "getDNSServerAddress")
-                        val parsedMtu = readIntMethod(libboxOpts, "getMTU")?.takeIf { it in 1280..1500 } ?: effectiveMtu
-                        val pfd = tunProvider.openTun(
-                            TunOptions(
-                                sessionName = "VEGA · ${request.profile.name}",
-                                mtu = parsedMtu,
-                                ipv4Address = parsedV4?.first?.substringBefore('/')?.trim() ?: "172.19.0.1",
-                                ipv4Prefix = parsedV4?.second ?: 30,
-                                ipv6Address = if (request.settings.blockIpv6OnIpv4Only) null else parsedV6?.first?.substringBefore('/')?.trim(),
-                                ipv6Prefix = parsedV6?.second ?: 126,
-                                dnsServers = (parsedDns + listOfNotNull(request.profile.customDns, request.settings.primaryDns, request.settings.secondaryDns)).distinct(),
-                                bypassLan = request.settings.bypassLan,
-                                blockIpv6OnIpv4Only = request.settings.blockIpv6OnIpv4Only,
-                                splitTunnelMode = request.settings.splitTunnelMode,
-                                splitTunnelPackages = request.settings.splitTunnelPackages,
-                            ),
-                        ).getOrThrow()
-                        val fd = pfd.detachFd()
-                        ownedTunFd = fd
-                        fd
-                    }
-                    "usePlatformAutoDetectInterfaceControl" -> true
-                    "underNetworkExtension", "underAppStore", "includeAllNetworks", "usePlatformShell", "usePlatformBridge" -> false
-                    "tailscaleHostname", "readSystemSSHHostKey", "lookupSFTPServer" -> ""
-                    "getInterfaces" -> emptyNetIfIter
-                    "localDNSTransport", "findConnectionOwner", "readWIFIState", "openShellSession", "lookupUser", "createBridge" -> null
-                    "clearDNSCache", "sendNotification", "cancelNotification", "startDefaultInterfaceMonitor", "closeDefaultInterfaceMonitor", "startNeighborMonitor", "closeNeighborMonitor", "registerMyInterface", "checkPlatformShell" -> null
-                    else -> defaultReturn(method.returnType)
+                } catch (t: Throwable) {
+                    lastOpenTunError = t
+                    logFn?.invoke("E", "libbox-platform", "${method.name} failed: ${t::class.java.simpleName}: ${t.message}")
+                    if (method.name == "openTun") -1 else defaultReturn(method.returnType)
                 }
             }
 
@@ -301,6 +320,7 @@ class SingBoxEngine : VpnEngine {
             commandServer.javaClass
                 .getMethod("startOrReloadService", String::class.java, overrideOptsClass)
                 .invoke(commandServer, configJson, overrideOpts)
+            lastOpenTunError?.let { throw it }
 
             commandServerInstance = commandServer
             _statusFlow.value = EngineRuntimeStatus(id, EngineRuntimeStatus.Phase.CONNECTED, "sing-box active")

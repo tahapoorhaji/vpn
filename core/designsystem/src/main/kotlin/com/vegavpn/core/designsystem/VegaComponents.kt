@@ -1613,22 +1613,64 @@ fun SmartConnectOrb(
     val haptics = LocalHapticFeedback.current
     val interaction = remember { MutableInteractionSource() }
 
+    val isConnected = visualState == OrbVisualState.CONNECTED
+    val isBusy = visualState == OrbVisualState.PROBING ||
+        visualState == OrbVisualState.CONNECTING ||
+        visualState == OrbVisualState.VERIFYING ||
+        visualState == OrbVisualState.RECONNECTING
+    val isIdle = visualState == OrbVisualState.IDLE
+    val isError = visualState == OrbVisualState.ERROR
+
     val accentColor by animateColorAsState(
         targetValue = when (visualState) {
-            OrbVisualState.IDLE -> ext.accent.copy(alpha = 0.75f)
-            OrbVisualState.PROBING, OrbVisualState.CONNECTING, OrbVisualState.VERIFYING -> ext.accent
-            OrbVisualState.CONNECTED -> ext.connected
-            OrbVisualState.RECONNECTING -> ext.accent
+            OrbVisualState.IDLE -> if (ext.isDark) Color(0xFF4B5B55) else Color(0xFF8AA096)
+            OrbVisualState.PROBING, OrbVisualState.CONNECTING, OrbVisualState.VERIFYING -> Color(0xFF2DD4BF)
+            OrbVisualState.CONNECTED -> Color(0xFF10B981)
+            OrbVisualState.RECONNECTING -> Color(0xFFE5B567)
             OrbVisualState.ERROR -> ext.danger
         },
-        animationSpec = VegaMotion.durationSpec(reducedMotion, 320),
+        animationSpec = VegaMotion.durationSpec(reducedMotion, 420),
         label = "orbColor",
+    )
+
+    val discTopColor by animateColorAsState(
+        targetValue = when {
+            isConnected -> Color(0xFF10B981)
+            isError && ext.isDark -> Color(0xFF2A1516)
+            isBusy && ext.isDark -> Color(0xFF132624)
+            ext.isDark -> Color(0xFF1B2320)
+            else -> Color(0xFFFFFFFF)
+        },
+        animationSpec = VegaMotion.durationSpec(reducedMotion, 450),
+        label = "orbDiscTop",
+    )
+    val discBottomColor by animateColorAsState(
+        targetValue = when {
+            isConnected -> Color(0xFF059669)
+            isError && ext.isDark -> Color(0xFF1C1011)
+            isBusy && ext.isDark -> Color(0xFF0E1B1A)
+            ext.isDark -> Color(0xFF121816)
+            else -> Color(0xFFEDF4F0)
+        },
+        animationSpec = VegaMotion.durationSpec(reducedMotion, 450),
+        label = "orbDiscBottom",
+    )
+    val foregroundOnDisc by animateColorAsState(
+        targetValue = when {
+            isConnected -> Color.White
+            isError -> ext.danger
+            isBusy -> Color(0xFF5EEAD4)
+            ext.isDark -> Color(0xFFF4FAF7)
+            else -> Color(0xFF0E1914)
+        },
+        animationSpec = VegaMotion.durationSpec(reducedMotion, 320),
+        label = "orbFg",
     )
 
     val scale by animateFloatAsState(
         targetValue = when (visualState) {
-            OrbVisualState.CONNECTED -> 1.025f
-            OrbVisualState.VERIFYING -> 1.012f
+            OrbVisualState.CONNECTED -> 1.04f
+            OrbVisualState.VERIFYING -> 1.018f
             else -> 1.0f
         },
         animationSpec = VegaMotion.smooth,
@@ -1699,8 +1741,6 @@ fun SmartConnectOrb(
         OrbVisualState.IDLE -> VegaIcons.Power
     }
 
-    val discTop = MaterialTheme.colorScheme.surfaceContainerHigh
-    val discBottom = MaterialTheme.colorScheme.surfaceContainer
     val wavePath = remember { Path() }
 
     Box(
@@ -1805,7 +1845,14 @@ fun SmartConnectOrb(
                 drawCircle(
                     brush = Brush.radialGradient(
                         colors = listOf(
-                            accentColor.copy(alpha = if (visualState == OrbVisualState.IDLE) 0.14f else 0.28f * breath),
+                            accentColor.copy(
+                                alpha = when {
+                                    isConnected -> 0.42f * breath
+                                    isIdle -> 0.04f
+                                    isBusy -> 0.28f * breath
+                                    else -> 0.22f
+                                },
+                            ),
                             Color.Transparent,
                         ),
                         center = center,
@@ -1815,10 +1862,10 @@ fun SmartConnectOrb(
                     center = center,
                 )
 
-                // Material You tonal circular connect button
+                // Distinct state-driven circular connect button (neutral slate idle vs radiant emerald connected)
                 drawCircle(
                     brush = Brush.verticalGradient(
-                        colors = listOf(discTop, discBottom),
+                        colors = listOf(discTopColor, discBottomColor),
                     ),
                     radius = radius * 0.72f,
                     center = center,
@@ -1826,10 +1873,10 @@ fun SmartConnectOrb(
 
                 // Calm structural outer ring
                 drawCircle(
-                    color = ext.hairline,
+                    color = if (isIdle) Color(0xFF3A4641) else accentColor.copy(alpha = 0.26f),
                     radius = radius * 0.80f,
                     center = center,
-                    style = Stroke(width = 1.5.dp.toPx()),
+                    style = Stroke(width = if (isConnected) 2.dp.toPx() else 1.5.dp.toPx()),
                 )
 
                 // Smooth progress/status arc
@@ -1891,21 +1938,21 @@ fun SmartConnectOrb(
                     Icon(
                         imageVector = ic,
                         contentDescription = null,
-                        tint = if (visualState == OrbVisualState.IDLE) ext.glow else accentColor,
-                        modifier = Modifier.size(36.dp),
+                        tint = foregroundOnDisc,
+                        modifier = Modifier.size(38.dp),
                     )
                 }
                 Text(
                     text = statusLabel,
                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                    color = MaterialTheme.colorScheme.onSurface,
+                    color = if (isConnected) Color.White else MaterialTheme.colorScheme.onSurface,
                     textAlign = TextAlign.Center,
                     modifier = Modifier.padding(top = 6.dp),
                 )
                 Text(
                     text = actionHint,
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = if (isConnected) Color.White.copy(alpha = 0.88f) else MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center,
                     modifier = Modifier.padding(top = 2.dp),
                 )

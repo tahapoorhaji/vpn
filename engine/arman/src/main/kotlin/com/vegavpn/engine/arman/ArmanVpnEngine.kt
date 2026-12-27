@@ -236,7 +236,7 @@ class ArmanVpnEngine : VpnEngine {
             configDir = File(dir, "tunbridge"),
             tunFd = tunPfd.detachFd(),
             config = TunBridgeController.BridgeConfig(
-                mtu = 8500,
+                mtu = 1400,
                 socksPort = localPort,
                 ipv6Address = null,
                 mapDnsAddress = request.settings.primaryDns,

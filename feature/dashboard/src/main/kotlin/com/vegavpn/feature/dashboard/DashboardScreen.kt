@@ -1,7 +1,9 @@
 package com.vegavpn.feature.dashboard
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -37,6 +39,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -289,6 +292,45 @@ fun DashboardScreen(
 
     val verticalScrollState = rememberScrollState()
     val profileScrollState = rememberScrollState()
+    val ambientGlowColor by animateColorAsState(
+        targetValue = when (orbState) {
+            OrbVisualState.CONNECTED -> Color(0xFF10B981).copy(alpha = 0.22f)
+            OrbVisualState.CONNECTING, OrbVisualState.PROBING, OrbVisualState.VERIFYING -> Color(0xFF2DD4BF).copy(alpha = 0.14f)
+            OrbVisualState.RECONNECTING -> Color(0xFFE5B567).copy(alpha = 0.14f)
+            OrbVisualState.ERROR -> VegaColors.CrimsonAlert.copy(alpha = 0.16f)
+            OrbVisualState.IDLE -> Color.Transparent
+        },
+        animationSpec = tween(500),
+        label = "dashboardAmbientGlow",
+    )
+    val pillBgColor by animateColorAsState(
+        targetValue = when (orbState) {
+            OrbVisualState.CONNECTED -> Color(0xFF0D3B2C)
+            OrbVisualState.CONNECTING, OrbVisualState.PROBING, OrbVisualState.VERIFYING -> Color(0xFF132A27)
+            OrbVisualState.RECONNECTING -> Color(0xFF2B2415)
+            OrbVisualState.ERROR -> VegaColors.CrimsonAlert.copy(alpha = 0.16f)
+            OrbVisualState.IDLE -> MaterialTheme.colorScheme.surfaceContainerHigh
+        },
+        animationSpec = tween(420),
+        label = "dashboardStatusPillBg",
+    )
+    val pillTextColor by animateColorAsState(
+        targetValue = when (orbState) {
+            OrbVisualState.CONNECTED -> Color(0xFF6EE7B7)
+            OrbVisualState.CONNECTING, OrbVisualState.PROBING, OrbVisualState.VERIFYING -> Color(0xFF5EEAD4)
+            OrbVisualState.RECONNECTING -> Color(0xFFFCD34D)
+            OrbVisualState.ERROR -> VegaColors.CrimsonAlert
+            OrbVisualState.IDLE -> MaterialTheme.colorScheme.onSurfaceVariant
+        },
+        animationSpec = tween(350),
+        label = "dashboardStatusPillFg",
+    )
+    val pillLabel = when (orbState) {
+        OrbVisualState.CONNECTED -> stringResource(DsR.string.status_pill_connected)
+        OrbVisualState.CONNECTING, OrbVisualState.PROBING, OrbVisualState.VERIFYING, OrbVisualState.RECONNECTING -> statusText
+        OrbVisualState.ERROR -> stringResource(DsR.string.status_error)
+        OrbVisualState.IDLE -> stringResource(DsR.string.status_pill_disconnected)
+    }
     val routingTabs = listOf(
         stringResource(DsR.string.routing_mode_all),
         stringResource(DsR.string.routing_mode_selected),
@@ -300,14 +342,26 @@ fun DashboardScreen(
         SplitTunnelMode.DENY_LIST -> 2
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .vegaVerticalFadingEdges(verticalScrollState, edgeHeight = 16.dp)
-            .verticalScroll(verticalScrollState)
-            .padding(horizontal = VegaTokens.SpaceLg, vertical = VegaTokens.SpaceMd),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
+    Box(modifier = Modifier.fillMaxSize()) {
+        // Subtle radial ambient glow behind top/orb area (ZERO green when disconnected)
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(380.dp)
+                .background(
+                    Brush.verticalGradient(
+                        colors = listOf(ambientGlowColor, Color.Transparent),
+                    ),
+                ),
+        )
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .vegaVerticalFadingEdges(verticalScrollState, edgeHeight = 16.dp)
+                .verticalScroll(verticalScrollState)
+                .padding(horizontal = VegaTokens.SpaceLg, vertical = VegaTokens.SpaceMd),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
         if (!lastCrashLog.isNullOrBlank()) {
             TitaniumCard(
                 modifier = Modifier.fillMaxWidth(),
@@ -389,7 +443,35 @@ fun DashboardScreen(
             }
         }
 
-        Spacer(Modifier.height(22.dp))
+        Spacer(Modifier.height(14.dp))
+
+        // Unmistakable state status pill + isolated live session duration timer when Connected
+        Row(
+            modifier = Modifier
+                .clip(VegaShapes.pill)
+                .background(pillBgColor)
+                .padding(horizontal = 14.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(8.dp)
+                    .clip(CircleShape)
+                    .background(pillTextColor),
+            )
+            Text(
+                text = pillLabel,
+                style = MaterialTheme.typography.labelLarge,
+                color = pillTextColor,
+                maxLines = 1,
+            )
+            if (orbState == OrbVisualState.CONNECTED) {
+                ConnectedDurationPill(telemetryFlow = viewModel.telemetryFlow, color = pillTextColor)
+            }
+        }
+
+        Spacer(Modifier.height(10.dp))
 
         Box(
             modifier = Modifier
@@ -449,7 +531,12 @@ fun DashboardScreen(
                         }
                     }
                 }
-                is ConnectionState.Error -> VegaStateBanner(message = conn.error.message, isError = true)
+                is ConnectionState.Error -> VegaStateBanner(
+                    message = conn.error.message,
+                    isError = true,
+                    actionLabel = stringResource(DsR.string.action_retry),
+                    onAction = { viewModel.onOrbClick(onRequestVpnPermission) },
+                )
                 else -> {
                     val lastSrv = state.activeOrLastServer
                     if (lastSrv != null) {
@@ -614,6 +701,26 @@ fun DashboardScreen(
             }
         }
         Spacer(Modifier.height(24.dp))
+    }
+    }
+}
+
+/**
+ * Isolated leaf timer pill so live second ticks NEVER recompose root DashboardScreen.
+ */
+@Composable
+private fun ConnectedDurationPill(
+    telemetryFlow: StateFlow<TrafficSnapshot>,
+    color: Color,
+) {
+    val snap by telemetryFlow.collectAsStateWithLifecycle()
+    LtrIsolated {
+        MonoMetricText(
+            text = "· ${formatDuration(snap.sessionDurationSec)}",
+            color = color,
+            fontSizeSp = 11.5f,
+            fontWeight = FontWeight.SemiBold,
+        )
     }
 }
 

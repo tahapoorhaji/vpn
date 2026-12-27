@@ -18,6 +18,8 @@
     <string name="status_waiting_network">منتظر اینترنت</string>
     <string name="status_disconnecting">در حال قطع</string>
     <string name="status_error">خطا در اتصال</string>
+    <string name="status_pill_connected">متصل • ایمن</string>
+    <string name="status_pill_disconnected">غیرمتصل • آماده اتصال</string>
     <string name="network_offline">آفلاین</string>
     <string name="network_checking">در حال بررسی…</string>
 
@@ -52,6 +54,7 @@
     <string name="action_delete">حذف</string>
     <string name="action_clear">پاک‌کردن</string>
     <string name="action_connect">اتصال</string>
+    <string name="action_retry">تلاش مجدد</string>
     <string name="action_refresh">به‌روزرسانی</string>
     <string name="action_copy">کپی</string>
     <string name="action_export">خروجی</string>
@@ -236,7 +239,7 @@
 
     <!-- About & Licenses -->
     <string name="about_title">درباره و مجوزها</string>
-    <string name="about_subtitle">VEGA VPN v2.4.0</string>
+    <string name="about_subtitle">VEGA VPN v2.5.0</string>
 
     <!-- V2.3 Routing Mode, Feedback & Firefox Controls -->
     <string name="routing_mode_all">همه برنامه‌ها</string>
