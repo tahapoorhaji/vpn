@@ -203,6 +203,8 @@
     <string name="settings_title">تنظیمات</string>
     <string name="settings_lang_theme">زبان و ظاهر</string>
     <string name="settings_reduced_motion">کاهش انیمیشن‌ها</string>
+    <string name="settings_dynamic_color">رنگ پویا (Material You)</string>
+    <string name="settings_animations">انیمیشن‌ها</string>
     <string name="settings_security">اتصال و امنیت</string>
     <string name="settings_kill_switch">قطع اینترنت هنگام جابه‌جایی</string>
     <string name="settings_block_ipv6">مسدودکردن IPv6 اضافی</string>
@@ -234,7 +236,7 @@
 
     <!-- About & Licenses -->
     <string name="about_title">درباره و مجوزها</string>
-    <string name="about_subtitle">VEGA VPN v2.3.0</string>
+    <string name="about_subtitle">VEGA VPN v2.4.0</string>
 
     <!-- V2.3 Routing Mode, Feedback & Firefox Controls -->
     <string name="routing_mode_all">همه برنامه‌ها</string>

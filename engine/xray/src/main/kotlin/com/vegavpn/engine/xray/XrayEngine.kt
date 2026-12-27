@@ -345,7 +345,7 @@ object XrayConfigTranslator {
                 putJsonObject("wsSettings") {
                     put("path", q["path"] ?: "/")
                     q["host"]?.takeIf { it.isNotBlank() }?.let { h ->
-                        putJsonObject("headers") { put("Host", h) }
+                        put("host", h)
                     }
                 }
             }

@@ -123,6 +123,8 @@ data class UserSettings(
     val lastConnectedServerId: String? = null,
     val biometricRevealEnabled: Boolean = false,
     val reducedMotionOverride: Boolean = false,
+    val dynamicColorEnabled: Boolean = false,
+    val animationsEnabled: Boolean = true,
     val onboardingCompleted: Boolean = false,
     // Version 2 Throughput & Anti-DPI Engine Settings
     val tunStack: TunStackMode = TunStackMode.MIXED,

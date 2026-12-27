@@ -80,47 +80,108 @@ class VegaVpnService : VpnService(), TunInterfaceProvider, SocketProtector {
         closeBlackhole()
         closeActiveTun()
 
+        val mtu = options.mtu.coerceIn(1280, 1500)
         val builder = Builder()
-            .setSession(options.sessionName)
-            .setMtu(options.mtu.coerceIn(1280, 1500))
+            .setSession(options.sessionName.ifBlank { "VEGA VPN" })
+            .setMtu(mtu)
             .setBlocking(false)
-            .addAddress(options.ipv4Address, options.ipv4Prefix)
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            builder.setMetered(options.metered)
+            runCatching { builder.setMetered(options.metered) }
+                .onFailure { logBuffer.w(TAG, "setMetered(${options.metered}) skipped: ${it.message}") }
         }
 
-        val ipv6 = options.ipv6Address
-        if (!ipv6.isNullOrBlank()) {
-            builder.addAddress(ipv6, options.ipv6Prefix)
-        }
+        // Strict IPv4 interface address sanitization (fallback 172.19.0.1/30)
+        val v4Cidr = VegaVpnAddressSanitizer.parseCidr(options.ipv4Address, options.ipv4Prefix, maskHostBits = false)
+            ?.takeIf { (ip, pfx) -> VegaVpnAddressSanitizer.isAllowedInterfaceAddress(ip, pfx) }
+            ?: ("172.19.0.1" to 30).also {
+                logBuffer.w(TAG, "Sanitized invalid IPv4 address '${options.ipv4Address}/${options.ipv4Prefix}' -> ${it.first}/${it.second}")
+            }
+        runCatching { builder.addAddress(v4Cidr.first, v4Cidr.second) }
+            .onFailure { throw IllegalArgumentException("addAddress(v4=${v4Cidr.first}/${v4Cidr.second}) failed: ${it.message}", it) }
 
-        // IPv4 routes + LAN bypass
-        if (options.bypassLan) {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                options.routesV4.forEach { (addr, prefix) -> builder.addRoute(addr, prefix) }
-                LanRouteCalculator.lanExclusions.forEach { (addr, prefix) ->
-                    builder.excludeRoute(IpPrefix(InetAddress.getByName(addr), prefix))
+        // Optional IPv6 interface address (never pass empty/malformed/loopback values)
+        var hasValidIpv6 = false
+        val rawIpv6 = options.ipv6Address
+        if (!rawIpv6.isNullOrBlank()) {
+            val v6Cidr = VegaVpnAddressSanitizer.parseCidr(rawIpv6, options.ipv6Prefix, maskHostBits = false)
+                ?.takeIf { (ip, pfx) -> VegaVpnAddressSanitizer.isAllowedInterfaceAddress(ip, pfx) }
+            if (v6Cidr != null) {
+                runCatching {
+                    builder.addAddress(v6Cidr.first, v6Cidr.second)
+                    hasValidIpv6 = true
+                }.onFailure {
+                    logBuffer.w(TAG, "addAddress(v6=${v6Cidr.first}/${v6Cidr.second}) skipped: ${it.message}")
                 }
             } else {
-                LanRouteCalculator.publicInternetCidrsExcludingLan().forEach { (addr, prefix) ->
-                    builder.addRoute(addr, prefix)
+                logBuffer.w(TAG, "Skipped invalid IPv6 address '$rawIpv6/${options.ipv6Prefix}'")
+            }
+        }
+
+        // IPv4 routes + LAN bypass (canonical network prefixes, zero loopback/multicast!)
+        var addedV4CatchAll = false
+        val safeRoutesV4 = options.routesV4.mapNotNull { (addr, prefix) ->
+            VegaVpnAddressSanitizer.parseCidr(addr, prefix, maskHostBits = true)
+                ?.takeIf { (ip, pfx) -> VegaVpnAddressSanitizer.isAllowedRoutePrefix(ip, pfx) }
+        }.ifEmpty { listOf("0.0.0.0" to 0) }
+
+        if (options.bypassLan) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                safeRoutesV4.forEach { (ip, pfx) ->
+                    runCatching {
+                        builder.addRoute(ip, pfx)
+                        if (ip == "0.0.0.0" && pfx == 0) addedV4CatchAll = true
+                    }.onFailure { logBuffer.w(TAG, "addRoute(v4=$ip/$pfx) skipped: ${it.message}") }
+                }
+                if (addedV4CatchAll) {
+                    LanRouteCalculator.lanExclusions.forEach { (rawIp, rawPfx) ->
+                        val excl = VegaVpnAddressSanitizer.parseCidr(rawIp, rawPfx, maskHostBits = true)
+                            ?.takeIf { (ip, pfx) -> VegaVpnAddressSanitizer.isAllowedRoutePrefix(ip, pfx) }
+                        if (excl != null) {
+                            runCatching {
+                                val inet = VegaVpnAddressSanitizer.parseNumericInetAddress(excl.first)
+                                    ?: return@runCatching
+                                builder.excludeRoute(IpPrefix(inet, excl.second))
+                            }.onFailure {
+                                logBuffer.w(TAG, "excludeRoute(v4=${excl.first}/${excl.second}) skipped: ${it.message}")
+                            }
+                        }
+                    }
+                }
+            } else {
+                LanRouteCalculator.publicInternetCidrsExcludingLan().forEach { (rawIp, rawPfx) ->
+                    val route = VegaVpnAddressSanitizer.parseCidr(rawIp, rawPfx, maskHostBits = true)
+                        ?.takeIf { (ip, pfx) -> VegaVpnAddressSanitizer.isAllowedRoutePrefix(ip, pfx) }
+                    if (route != null) {
+                        runCatching { builder.addRoute(route.first, route.second) }
+                            .onFailure { logBuffer.w(TAG, "addRoute(lan-bypass=${route.first}/${route.second}) skipped: ${it.message}") }
+                    }
                 }
             }
         } else {
-            options.routesV4.forEach { (addr, prefix) -> builder.addRoute(addr, prefix) }
-        }
-
-        // IPv6 dual-stack or leak-preventing catch-all route on IPv4-only tunnels
-        if (!options.ipv6Address.isNullOrBlank() || options.blockIpv6OnIpv4Only) {
-            options.routesV6.forEach { (addr, prefix) ->
-                runCatching { builder.addRoute(addr, prefix) }
+            safeRoutesV4.forEach { (ip, pfx) ->
+                runCatching { builder.addRoute(ip, pfx) }
+                    .onFailure { logBuffer.w(TAG, "addRoute(v4=$ip/$pfx) skipped: ${it.message}") }
             }
         }
 
-        // Force DNS through tunnel
-        options.dnsServers.forEach { dns ->
+        // IPv6 dual-stack or leak-preventing catch-all route on IPv4-only tunnels
+        if (hasValidIpv6 || options.blockIpv6OnIpv4Only) {
+            options.routesV6.forEach { (rawIp, rawPfx) ->
+                val v6Route = VegaVpnAddressSanitizer.parseCidr(rawIp, rawPfx, maskHostBits = true)
+                    ?.takeIf { (ip, pfx) -> VegaVpnAddressSanitizer.isAllowedRoutePrefix(ip, pfx) }
+                if (v6Route != null) {
+                    runCatching { builder.addRoute(v6Route.first, v6Route.second) }
+                        .onFailure { logBuffer.w(TAG, "addRoute(v6=${v6Route.first}/${v6Route.second}) skipped: ${it.message}") }
+                }
+            }
+        }
+
+        // Strict numeric DNS IPs only (DoH URLs, ip:port, hostnames, loopback rejected cleanly)
+        val safeDns = VegaVpnAddressSanitizer.sanitizeDnsServers(options.dnsServers)
+        safeDns.forEach { dns ->
             runCatching { builder.addDnsServer(dns) }
+                .onFailure { logBuffer.w(TAG, "addDnsServer($dns) skipped: ${it.message}") }
         }
 
         // Per-app split tunneling
@@ -129,20 +190,24 @@ class VegaVpnService : VpnService(), TunInterfaceProvider, SocketProtector {
                 options.splitTunnelPackages.forEach { pkg ->
                     if (pkg != packageName) {
                         runCatching { builder.addAllowedApplication(pkg) }
+                            .onFailure { logBuffer.w(TAG, "addAllowedApplication($pkg) skipped: ${it.message}") }
                     }
                 }
             }
             SplitTunnelMode.DENY_LIST -> {
                 if (options.disallowOwnApp) {
                     runCatching { builder.addDisallowedApplication(packageName) }
+                        .onFailure { logBuffer.w(TAG, "addDisallowedApplication(self) skipped: ${it.message}") }
                 }
                 options.splitTunnelPackages.forEach { pkg ->
                     runCatching { builder.addDisallowedApplication(pkg) }
+                        .onFailure { logBuffer.w(TAG, "addDisallowedApplication($pkg) skipped: ${it.message}") }
                 }
             }
             SplitTunnelMode.DISABLED -> {
                 if (options.disallowOwnApp) {
                     runCatching { builder.addDisallowedApplication(packageName) }
+                        .onFailure { logBuffer.w(TAG, "addDisallowedApplication(self) skipped: ${it.message}") }
                 }
             }
         }
@@ -153,9 +218,12 @@ class VegaVpnService : VpnService(), TunInterfaceProvider, SocketProtector {
             if (nets.isNotEmpty()) setUnderlyingNetworks(nets)
         }
 
-        val pfd = builder.establish()
-            ?: throw IllegalStateException("VpnService.Builder.establish() returned null (VPN permission missing or revoked)")
+        val pfd = runCatching { builder.establish() }.getOrElse { err ->
+            logBuffer.e(TAG, "builder.establish() failed (mtu=$mtu, v4=${v4Cidr.first}/${v4Cidr.second}, dns=$safeDns)", err)
+            throw err
+        } ?: throw IllegalStateException("VpnService.Builder.establish() returned null (VPN permission missing or revoked)")
         activeTunPfd = pfd
+        logBuffer.i(TAG, "TUN established (v4=${v4Cidr.first}/${v4Cidr.second}, mtu=$mtu, dns=${safeDns.joinToString(",")}, bypassLan=${options.bypassLan})")
         pfd
     }
 
@@ -175,7 +243,7 @@ class VegaVpnService : VpnService(), TunInterfaceProvider, SocketProtector {
                 .addAddress("10.255.255.2", 30)
                 .addRoute("0.0.0.0", 0)
                 .addRoute("::", 0)
-                .addDnsServer("127.0.0.1")
+            runCatching { builder.addDnsServer("1.1.1.1") }
             runCatching { builder.addDisallowedApplication(packageName) }
             blackholeTunPfd = builder.establish()
             logBuffer.w(TAG, "Kill Switch blackhole TUN engaged during failover")

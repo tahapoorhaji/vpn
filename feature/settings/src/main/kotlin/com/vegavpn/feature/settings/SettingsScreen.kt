@@ -203,6 +203,16 @@ fun SettingsScreen(viewModel: SettingsViewModel = hiltViewModel()) {
                     }
                 }
                 VegaInsetDivider()
+                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+                    BoxToggleRow(stringResource(DsR.string.settings_dynamic_color), settings.dynamicColorEnabled) { v ->
+                        viewModel.update { it.copy(dynamicColorEnabled = v) }
+                    }
+                    VegaInsetDivider()
+                }
+                BoxToggleRow(stringResource(DsR.string.settings_animations), settings.animationsEnabled) { v ->
+                    viewModel.update { it.copy(animationsEnabled = v) }
+                }
+                VegaInsetDivider()
                 BoxToggleRow(stringResource(DsR.string.settings_reduced_motion), settings.reducedMotionOverride) { v ->
                     viewModel.update { it.copy(reducedMotionOverride = v) }
                 }

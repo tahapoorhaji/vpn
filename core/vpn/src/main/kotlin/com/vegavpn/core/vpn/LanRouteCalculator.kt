@@ -15,13 +15,16 @@ object LanRouteCalculator {
         cidrToRange("224.0.0.0", 4),
     ).sortedBy { it.first }
 
+    /**
+     * Valid unicast RFC1918 / link-local LAN prefixes safe for Android 13+ `VpnService.Builder.excludeRoute()`.
+     * Excludes loopback (`127.0.0.0/8`) and multicast (`224.0.0.0/4`), which trigger
+     * `IllegalArgumentException: Bad address` inside AOSP `VpnService.Builder.check()`.
+     */
     val lanExclusions: List<Pair<String, Int>> = listOf(
         "10.0.0.0" to 8,
-        "127.0.0.0" to 8,
         "169.254.0.0" to 16,
         "172.16.0.0" to 12,
         "192.168.0.0" to 16,
-        "224.0.0.0" to 4,
     )
 
     fun publicInternetCidrsExcludingLan(): List<Pair<String, Int>> {

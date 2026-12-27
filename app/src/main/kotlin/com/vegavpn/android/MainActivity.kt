@@ -185,7 +185,11 @@ class MainActivity : AppCompatActivity() {
                 ThemeMode.LIGHT -> false
                 ThemeMode.SYSTEM -> isSystemInDarkTheme()
             }
-            VegaTheme(darkTheme = darkTheme, reducedMotionOverride = settings.reducedMotionOverride) {
+            VegaTheme(
+                darkTheme = darkTheme,
+                dynamicColor = settings.dynamicColorEnabled,
+                reducedMotionOverride = settings.reducedMotionOverride || !settings.animationsEnabled,
+            ) {
                 val toaster = rememberVegaToasterState()
                 CompositionLocalProvider(LocalVegaToaster provides toaster) {
                     Box(
@@ -465,8 +469,8 @@ private fun VegaFloatingCapsuleNavBar(
         Surface(
             modifier = Modifier.fillMaxWidth(),
             shape = VegaShapes.navBar,
-            color = ext.surfaceLow.copy(alpha = 0.96f),
-            border = BorderStroke(VegaTokens.HairlineWidth, ext.hairline),
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            tonalElevation = 2.dp,
         ) {
             Row(
                 modifier = Modifier

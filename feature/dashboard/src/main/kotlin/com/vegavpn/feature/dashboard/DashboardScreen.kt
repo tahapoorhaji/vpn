@@ -1,6 +1,7 @@
 package com.vegavpn.feature.dashboard
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -401,7 +402,7 @@ fun DashboardScreen(
                 statusLabel = statusText,
                 actionHint = orbHint,
                 onClick = { viewModel.onOrbClick(onRequestVpnPermission) },
-                size = 216.dp,
+                size = 240.dp,
             )
         }
 
@@ -409,6 +410,7 @@ fun DashboardScreen(
 
         AnimatedContent(
             targetState = state.connectionState,
+            modifier = Modifier.animateContentSize(),
             transitionSpec = { (fadeIn() + slideInVertically { it / 4 }) togetherWith (fadeOut() + slideOutVertically { -it / 4 }) },
             label = "activeServerCard",
         ) { conn ->

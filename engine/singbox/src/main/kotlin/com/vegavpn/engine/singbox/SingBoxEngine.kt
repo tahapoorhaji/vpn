@@ -261,16 +261,17 @@ class SingBoxEngine : VpnEngine {
                         val libboxOpts = args?.getOrNull(0)
                         val parsedV4 = readFirstPrefix(libboxOpts, "getInet4Address")
                         val parsedV6 = readFirstPrefix(libboxOpts, "getInet6Address")
+                        val parsedDns = readStringIterator(libboxOpts, "getDNSServerAddress")
                         val parsedMtu = readIntMethod(libboxOpts, "getMTU")?.takeIf { it in 1280..1500 } ?: effectiveMtu
                         val pfd = tunProvider.openTun(
                             TunOptions(
                                 sessionName = "VEGA · ${request.profile.name}",
                                 mtu = parsedMtu,
-                                ipv4Address = parsedV4?.first ?: "172.19.0.1",
+                                ipv4Address = parsedV4?.first?.substringBefore('/')?.trim() ?: "172.19.0.1",
                                 ipv4Prefix = parsedV4?.second ?: 30,
-                                ipv6Address = if (request.settings.blockIpv6OnIpv4Only) null else parsedV6?.first,
+                                ipv6Address = if (request.settings.blockIpv6OnIpv4Only) null else parsedV6?.first?.substringBefore('/')?.trim(),
                                 ipv6Prefix = parsedV6?.second ?: 126,
-                                dnsServers = listOfNotNull(request.profile.customDns, request.settings.primaryDns, request.settings.secondaryDns).distinct(),
+                                dnsServers = (parsedDns + listOfNotNull(request.profile.customDns, request.settings.primaryDns, request.settings.secondaryDns)).distinct(),
                                 bypassLan = request.settings.bypassLan,
                                 blockIpv6OnIpv4Only = request.settings.blockIpv6OnIpv4Only,
                                 splitTunnelMode = request.settings.splitTunnelMode,
@@ -353,6 +354,18 @@ class SingBoxEngine : VpnEngine {
     private fun readIntMethod(obj: Any?, getter: String): Int? = runCatching {
         (obj?.javaClass?.getMethod(getter)?.invoke(obj) as? Number)?.toInt()
     }.getOrNull()
+
+    private fun readStringIterator(obj: Any?, getter: String): List<String> = runCatching {
+        val iter = obj?.javaClass?.getMethod(getter)?.invoke(obj) ?: return emptyList()
+        val hasNextMethod = iter.javaClass.getMethod("hasNext")
+        val nextMethod = iter.javaClass.getMethod("next")
+        val out = mutableListOf<String>()
+        while ((hasNextMethod.invoke(iter) as? Boolean) == true && out.size < 8) {
+            val s = nextMethod.invoke(iter) as? String
+            if (!s.isNullOrBlank()) out.add(s.trim())
+        }
+        out
+    }.getOrDefault(emptyList())
 
     private fun unwrapThrowable(error: Throwable): Throwable {
         var cur: Throwable = error

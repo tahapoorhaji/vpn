@@ -203,6 +203,8 @@
     <string name="settings_title">Settings</string>
     <string name="settings_lang_theme">Language &amp; Theme</string>
     <string name="settings_reduced_motion">Reduce animations</string>
+    <string name="settings_dynamic_color">Dynamic color (Material You)</string>
+    <string name="settings_animations">Animations</string>
     <string name="settings_security">Connection &amp; Safety</string>
     <string name="settings_kill_switch">Block internet when switching</string>
     <string name="settings_block_ipv6">Block IPv6 when unused</string>
@@ -234,7 +236,7 @@
 
     <!-- About & Licenses -->
     <string name="about_title">About &amp; Licenses</string>
-    <string name="about_subtitle">VEGA VPN v2.3.0</string>
+    <string name="about_subtitle">VEGA VPN v2.4.0</string>
 
     <!-- V2.3 Routing Mode, Feedback & Firefox Controls -->
     <string name="routing_mode_all">All Apps</string>

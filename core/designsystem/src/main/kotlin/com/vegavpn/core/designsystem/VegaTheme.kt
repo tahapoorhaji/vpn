@@ -1,5 +1,6 @@
 package com.vegavpn.core.designsystem
 
+import android.os.Build
 import android.provider.Settings
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.SpringSpec
@@ -12,6 +13,8 @@ import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -37,20 +40,21 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 /**
- * Deep Obsidian-Black & Luminous Emerald Frosted-Glass Design System.
- * Zero blue/cyan shift, zero yellow/gold, crisp contrast in both Dark & Light modes.
+ * Material You (Material 3 Expressive) Obsidian-Emerald Tonal System.
+ * Clean tonal surface hierarchy, luminous emerald primary, optional Android 12+ Dynamic Color.
  */
 object VegaColors {
-    // Deep Obsidian-Black Surfaces (Dark Mode — Default)
-    val ObsidianVoid = Color(0xFF060A08)
-    val CarbonSurface = Color(0xFF0B110F)
-    val SlateElevated = Color(0xFF111B17)
-    val GraphiteRaised = Color(0xFF182620)
+    // Material You Dark Tonal Surfaces (Default)
+    val ObsidianVoid = Color(0xFF0B0F0D)
+    val CarbonSurface = Color(0xFF101613)
+    val SlateElevated = Color(0xFF131A17)
+    val GraphiteRaised = Color(0xFF1B2420)
+    val SurfaceHighest = Color(0xFF232E29)
 
-    // Primary Brand Accent (Luminous Emerald Green)
+    // Primary Brand Accent (Luminous Emerald)
     val EmeraldPulse = Color(0xFF10B981)
     val EmeraldGlow = Color(0xFF34D399)
-    val EmeraldDeep = Color(0xFF072A1E)
+    val EmeraldDeep = Color(0xFF0D3B2C)
 
     // Backwards-compatible token aliases unified to Emerald
     val OceanCyan = EmeraldPulse
@@ -59,29 +63,31 @@ object VegaColors {
 
     // Dedicated status color for active/verified Connected state
     val ConnectedGreen = Color(0xFF34D399)
-    val ConnectedGreenDeep = Color(0xFF072A1E)
+    val ConnectedGreenDeep = Color(0xFF0D3B2C)
 
-    val AmberCaution = Color(0xFF8EA89E)
+    val AmberCaution = Color(0xFF9CB2A8)
     val CrimsonAlert = Color(0xFFF87171)
     val CyanAccent = Color(0xFF2DD4BF)
     val IndigoAccent = Color(0xFF6EE7B7)
 
-    // Crisp translucent frosted-glass hairlines
-    val TitaniumHairline = Color(0xFF1E3229)
-    val TitaniumHighlight = Color(0xFF335547)
+    // Soft Material You tonal outlines
+    val TitaniumHairline = Color(0xFF23312B)
+    val TitaniumHighlight = Color(0xFF31443C)
 
-    val TextPrimary = Color(0xFFF4FAF7)
-    val TextSecondary = Color(0xFF9AB5AA)
-    val TextMuted = Color(0xFF729084)
+    val TextPrimary = Color(0xFFE8F3EE)
+    val TextSecondary = Color(0xFF9CB2A8)
+    val TextMuted = Color(0xFF7D958A)
 
-    // Ultra-Clean Mint-White Light Mode
-    val LightCanvas = Color(0xFFF5FAF7)
-    val LightSurface = Color(0xFFFFFFFF)
-    val LightElevated = Color(0xFFE9F3EE)
-    val LightHairline = Color(0xFFCEE0D7)
-    val LightTextPrimary = Color(0xFF0A1410)
-    val LightTextSecondary = Color(0xFF365046)
-    val LightTextMuted = Color(0xFF5D786D)
+    // Clean Alabaster-Mint Light Mode Tonal Surfaces
+    val LightCanvas = Color(0xFFF4FBF7)
+    val LightSurface = Color(0xFFE6F1EC)
+    val LightElevated = Color(0xFFDFECE6)
+    val LightSurfaceLowest = Color(0xFFFFFFFF)
+    val LightSurfaceHigh = Color(0xFFD6E6DF)
+    val LightHairline = Color(0xFFBDD2C8)
+    val LightTextPrimary = Color(0xFF0E1914)
+    val LightTextSecondary = Color(0xFF445C52)
+    val LightTextMuted = Color(0xFF5D766B)
     val LightAccent = Color(0xFF059669)
     val LightConnected = Color(0xFF047857)
 }
@@ -214,12 +220,12 @@ object VegaShapes {
  */
 object VegaMotion {
     val snappy: SpringSpec<Float> = spring(
-        dampingRatio = 0.86f,
-        stiffness = 480f,
+        dampingRatio = 0.80f,
+        stiffness = 380f,
     )
     val smooth: SpringSpec<Float> = spring(
-        dampingRatio = 0.86f,
-        stiffness = 340f,
+        dampingRatio = 0.84f,
+        stiffness = 320f,
     )
     val gentle: SpringSpec<Float> = spring(
         dampingRatio = Spring.DampingRatioNoBouncy,
@@ -246,16 +252,12 @@ data class VegaExtendedColors(
     val info: Color,
     val isDark: Boolean,
 ) {
-    /** Subtle frosted-glass top-edge sheen border brush (emerald highlight when active). */
+    /** Subtle Material You tonal border brush (emerald/primary accent when highlighted). */
     fun heroBorderBrush(accentColor: Color? = null): Brush = Brush.verticalGradient(
         colors = if (accentColor != null) {
-            listOf(accentColor.copy(alpha = 0.65f), hairline.copy(alpha = 0.85f), hairline)
+            listOf(accentColor.copy(alpha = 0.58f), hairline.copy(alpha = 0.72f))
         } else {
-            listOf(
-                if (isDark) Color.White.copy(alpha = 0.16f) else hairlineHighlight.copy(alpha = 0.95f),
-                hairlineHighlight.copy(alpha = if (isDark) 0.52f else 0.72f),
-                hairline,
-            )
+            listOf(hairlineHighlight.copy(alpha = if (isDark) 0.55f else 0.75f), hairline.copy(alpha = 0.5f))
         },
     )
 }
@@ -308,22 +310,29 @@ val VegaMonoStyle = TextStyle(
 )
 
 private val DarkColorScheme: ColorScheme = darkColorScheme(
-    primary = VegaColors.EmeraldPulse,
-    onPrimary = Color(0xFF022419),
+    primary = VegaColors.EmeraldGlow,
+    onPrimary = Color(0xFF04291B),
     primaryContainer = VegaColors.EmeraldDeep,
-    onPrimaryContainer = VegaColors.EmeraldGlow,
+    onPrimaryContainer = Color(0xFFA7F3D0),
     secondary = VegaColors.CyanAccent,
     onSecondary = Color(0xFF03211E),
+    secondaryContainer = Color(0xFF1A2B26),
+    onSecondaryContainer = Color(0xFFD0EBE0),
     tertiary = VegaColors.ConnectedGreen,
-    onTertiary = Color(0xFF022419),
+    onTertiary = Color(0xFF04291B),
     background = VegaColors.ObsidianVoid,
     onBackground = VegaColors.TextPrimary,
     surface = VegaColors.SlateElevated,
     onSurface = VegaColors.TextPrimary,
     surfaceVariant = VegaColors.GraphiteRaised,
     onSurfaceVariant = VegaColors.TextSecondary,
+    surfaceContainerLowest = Color(0xFF080B09),
+    surfaceContainerLow = VegaColors.CarbonSurface,
+    surfaceContainer = VegaColors.SlateElevated,
+    surfaceContainerHigh = VegaColors.GraphiteRaised,
+    surfaceContainerHighest = VegaColors.SurfaceHighest,
     outline = VegaColors.TitaniumHairline,
-    outlineVariant = VegaColors.TitaniumHighlight,
+    outlineVariant = Color(0xFF2A3A33),
     error = VegaColors.CrimsonAlert,
     onError = Color.White,
 )
@@ -331,20 +340,27 @@ private val DarkColorScheme: ColorScheme = darkColorScheme(
 private val LightColorScheme: ColorScheme = lightColorScheme(
     primary = VegaColors.LightAccent,
     onPrimary = Color.White,
-    primaryContainer = Color(0xFFD1FAE5),
-    onPrimaryContainer = Color(0xFF064E3B),
+    primaryContainer = Color(0xFFC8F7E3),
+    onPrimaryContainer = Color(0xFF053D2B),
     secondary = Color(0xFF0D9488),
     onSecondary = Color.White,
+    secondaryContainer = Color(0xFFD6EAE2),
+    onSecondaryContainer = Color(0xFF123328),
     tertiary = VegaColors.LightConnected,
     onTertiary = Color.White,
     background = VegaColors.LightCanvas,
     onBackground = VegaColors.LightTextPrimary,
-    surface = VegaColors.LightSurface,
+    surface = VegaColors.LightSurfaceLowest,
     onSurface = VegaColors.LightTextPrimary,
     surfaceVariant = VegaColors.LightElevated,
     onSurfaceVariant = VegaColors.LightTextSecondary,
+    surfaceContainerLowest = VegaColors.LightSurfaceLowest,
+    surfaceContainerLow = Color(0xFFEDF6F1),
+    surfaceContainer = VegaColors.LightSurface,
+    surfaceContainerHigh = VegaColors.LightElevated,
+    surfaceContainerHighest = VegaColors.LightSurfaceHigh,
     outline = VegaColors.LightHairline,
-    outlineVariant = Color(0xFFB4CFC2),
+    outlineVariant = VegaColors.LightHairline,
     error = Color(0xFFDC2626),
     onError = Color.White,
 )
@@ -368,6 +384,7 @@ private fun buildTypography(isPersian: Boolean): Typography {
 @Composable
 fun VegaTheme(
     darkTheme: Boolean = true,
+    dynamicColor: Boolean = false,
     reducedMotionOverride: Boolean = false,
     content: @Composable () -> Unit,
 ) {
@@ -381,40 +398,28 @@ fun VegaTheme(
         }.getOrDefault(false)
     }
 
-    val colorScheme = if (darkTheme) DarkColorScheme else LightColorScheme
-    val extended = if (darkTheme) {
-        VegaExtendedColors(
-            hairline = VegaColors.TitaniumHairline,
-            hairlineHighlight = VegaColors.TitaniumHighlight,
-            elevatedSurface = VegaColors.GraphiteRaised,
-            surfaceLow = VegaColors.CarbonSurface,
-            textMuted = VegaColors.TextMuted,
-            glow = VegaColors.EmeraldGlow,
-            accent = VegaColors.EmeraldPulse,
-            accentSoft = VegaColors.EmeraldPulse.copy(alpha = 0.14f),
-            connected = VegaColors.ConnectedGreen,
-            caution = VegaColors.AmberCaution,
-            danger = VegaColors.CrimsonAlert,
-            info = VegaColors.CyanAccent,
-            isDark = true,
-        )
-    } else {
-        VegaExtendedColors(
-            hairline = VegaColors.LightHairline,
-            hairlineHighlight = Color(0xFFAFCABA),
-            elevatedSurface = VegaColors.LightElevated,
-            surfaceLow = Color(0xFFEBF4EF),
-            textMuted = VegaColors.LightTextMuted,
-            glow = VegaColors.LightAccent,
-            accent = VegaColors.LightAccent,
-            accentSoft = VegaColors.LightAccent.copy(alpha = 0.12f),
-            connected = VegaColors.LightConnected,
-            caution = Color(0xFF5D786D),
-            danger = Color(0xFFDC2626),
-            info = Color(0xFF0D9488),
-            isDark = false,
-        )
+    val colorScheme = when {
+        dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
+            if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+        }
+        darkTheme -> DarkColorScheme
+        else -> LightColorScheme
     }
+    val extended = VegaExtendedColors(
+        hairline = colorScheme.outlineVariant,
+        hairlineHighlight = colorScheme.outline,
+        elevatedSurface = colorScheme.surfaceContainerHigh,
+        surfaceLow = colorScheme.surfaceContainerLow,
+        textMuted = colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
+        glow = colorScheme.primary,
+        accent = colorScheme.primary,
+        accentSoft = colorScheme.primaryContainer.copy(alpha = if (darkTheme) 0.72f else 0.85f),
+        connected = if (darkTheme) VegaColors.ConnectedGreen else VegaColors.LightConnected,
+        caution = colorScheme.onSurfaceVariant,
+        danger = colorScheme.error,
+        info = colorScheme.secondary,
+        isDark = darkTheme,
+    )
     val typography = remember(isPersian) { buildTypography(isPersian) }
 
     CompositionLocalProvider(

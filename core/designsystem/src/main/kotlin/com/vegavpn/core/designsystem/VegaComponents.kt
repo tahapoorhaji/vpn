@@ -44,6 +44,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -435,8 +436,8 @@ fun VegaSectionHeader(
 }
 
 /**
- * Frosted-glass Obsidian & Emerald continuous-squircle card.
- * Uses pure translucent surface steps + `0.75.dp` top-edge sheen hairline — ZERO scrolling blur lag.
+ * Clean Material You tonal continuous-squircle card (`surfaceContainer` / `surfaceContainerHigh`).
+ * Relies on soft tonal contrast + subtle border strictly when highlighted — zero fake glass noise.
  */
 @Composable
 fun TitaniumCard(
@@ -448,12 +449,11 @@ fun TitaniumCard(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val ext = LocalVegaColors.current
-    val baseBg = if (elevated) ext.elevatedSurface else MaterialTheme.colorScheme.surface
-    val bg = if (ext.isDark) baseBg.copy(alpha = 0.86f) else baseBg.copy(alpha = 0.96f)
-    val border = if (hero || accentBorder != null) {
-        BorderStroke(VegaTokens.HairlineWidth, ext.heroBorderBrush(accentBorder))
-    } else {
-        BorderStroke(VegaTokens.HairlineWidth, ext.heroBorderBrush(null))
+    val bg = if (elevated) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surfaceContainer
+    val border = when {
+        accentBorder != null -> BorderStroke(1.dp, accentBorder.copy(alpha = 0.55f))
+        hero -> BorderStroke(VegaTokens.HairlineWidth, ext.accent.copy(alpha = 0.32f))
+        else -> null
     }
     val shape = VegaShapes.card
     val interaction = remember { MutableInteractionSource() }
@@ -521,8 +521,7 @@ fun VegaGroupedSection(
         Surface(
             modifier = Modifier.fillMaxWidth(),
             shape = VegaShapes.container,
-            color = if (ext.isDark) MaterialTheme.colorScheme.surface.copy(alpha = 0.86f) else MaterialTheme.colorScheme.surface,
-            border = BorderStroke(VegaTokens.HairlineWidth, ext.heroBorderBrush(null)),
+            color = MaterialTheme.colorScheme.surfaceContainer,
         ) {
             Column(content = content)
         }
@@ -610,6 +609,7 @@ fun VegaListItem(
                 Text(
                     text = title,
                     style = MaterialTheme.typography.titleMedium,
+                    textAlign = TextAlign.Start,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -618,6 +618,7 @@ fun VegaListItem(
                         text = subtitle,
                         style = MaterialTheme.typography.labelSmall,
                         color = ext.textMuted,
+                        textAlign = TextAlign.Start,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -748,11 +749,9 @@ fun VegaTabBar(
         modifier = modifier.fillMaxWidth(),
     ) {
         UnstyledTabList(
-            modifier = Modifier
-                .fillMaxWidth()
-                .border(VegaTokens.HairlineWidth, ext.hairline, VegaShapes.button),
+            modifier = Modifier.fillMaxWidth(),
             shape = VegaShapes.button,
-            backgroundColor = MaterialTheme.colorScheme.surface,
+            backgroundColor = MaterialTheme.colorScheme.surfaceContainer,
             contentColor = MaterialTheme.colorScheme.onSurface,
             contentPadding = PaddingValues(4.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -768,8 +767,8 @@ fun VegaTabBar(
                     },
                     modifier = Modifier.weight(1f),
                     shape = VegaShapes.chip,
-                    backgroundColor = if (isSelected) VegaColors.EmeraldPulse.copy(alpha = 0.20f) else Color.Transparent,
-                    contentColor = if (isSelected) VegaColors.EmeraldGlow else ext.textMuted,
+                    backgroundColor = if (isSelected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
+                    contentColor = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
                 ) {
                     Text(
@@ -819,14 +818,14 @@ fun VegaPrimaryButton(
         enabled = enabled,
         interactionSource = interaction,
         shape = VegaShapes.button,
-        color = if (enabled) VegaColors.EmeraldPulse else VegaColors.EmeraldPulse.copy(alpha = 0.35f),
-        contentColor = Color(0xFF022C22),
+        color = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.primary.copy(alpha = 0.35f),
+        contentColor = MaterialTheme.colorScheme.onPrimary,
         modifier = modifier
-            .height(VegaTokens.MinTouchTarget)
+            .defaultMinSize(minHeight = VegaTokens.MinTouchTarget)
             .vegaPressScale(enabled = enabled, interactionSource = interaction),
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = VegaTokens.SpaceLg),
+            modifier = Modifier.padding(horizontal = VegaTokens.SpaceLg, vertical = 10.dp),
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -858,15 +857,14 @@ fun VegaSecondaryButton(
         enabled = enabled,
         interactionSource = interaction,
         shape = VegaShapes.button,
-        color = if (enabled) ext.elevatedSurface else ext.elevatedSurface.copy(alpha = 0.45f),
+        color = if (enabled) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.45f),
         contentColor = if (enabled) MaterialTheme.colorScheme.onSurface else ext.textMuted,
-        border = BorderStroke(VegaTokens.HairlineWidth, ext.hairlineHighlight.copy(alpha = if (enabled) 1f else 0.4f)),
         modifier = modifier
-            .height(VegaTokens.MinTouchTarget)
+            .defaultMinSize(minHeight = VegaTokens.MinTouchTarget)
             .vegaPressScale(enabled = enabled, interactionSource = interaction),
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 12.dp),
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -901,11 +899,11 @@ fun VegaDangerButton(
         contentColor = VegaColors.CrimsonAlert,
         border = BorderStroke(VegaTokens.HairlineWidth, VegaColors.CrimsonAlert.copy(alpha = if (enabled) 0.55f else 0.25f)),
         modifier = modifier
-            .height(VegaTokens.MinTouchTarget)
+            .defaultMinSize(minHeight = VegaTokens.MinTouchTarget)
             .vegaPressScale(enabled = enabled, interactionSource = interaction),
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 12.dp),
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -1066,9 +1064,9 @@ fun VegaFilterChip(
     val ext = LocalVegaColors.current
     val haptics = LocalHapticFeedback.current
     val interaction = remember { MutableInteractionSource() }
-    val bg = if (selected) ext.accentSoft else MaterialTheme.colorScheme.surface
-    val border = if (selected) ext.accent.copy(alpha = 0.55f) else ext.hairline
-    val contentColor = if (selected) ext.glow else MaterialTheme.colorScheme.onSurfaceVariant
+    val bg = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer
+    val border = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.45f) else Color.Transparent
+    val contentColor = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
 
     Surface(
         onClick = {
@@ -1078,13 +1076,13 @@ fun VegaFilterChip(
         interactionSource = interaction,
         shape = VegaShapes.chip,
         color = bg,
-        border = BorderStroke(VegaTokens.HairlineWidth, border),
+        border = if (selected) BorderStroke(VegaTokens.HairlineWidth, border) else null,
         modifier = modifier
-            .height(34.dp)
+            .defaultMinSize(minHeight = 36.dp)
             .vegaPressScale(targetScale = 0.95f, interactionSource = interaction),
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 12.dp),
+            modifier = Modifier.padding(horizontal = 13.dp, vertical = 7.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center,
         ) {
@@ -1701,6 +1699,8 @@ fun SmartConnectOrb(
         OrbVisualState.IDLE -> VegaIcons.Power
     }
 
+    val discTop = MaterialTheme.colorScheme.surfaceContainerHigh
+    val discBottom = MaterialTheme.colorScheme.surfaceContainer
     val wavePath = remember { Path() }
 
     Box(
@@ -1815,13 +1815,10 @@ fun SmartConnectOrb(
                     center = center,
                 )
 
-                // Frosted obsidian-emerald circular disc
+                // Material You tonal circular connect button
                 drawCircle(
                     brush = Brush.verticalGradient(
-                        colors = listOf(
-                            if (ext.isDark) Color(0xFF14241E) else Color.White,
-                            if (ext.isDark) Color(0xFF09110E) else Color(0xFFEAF5F0),
-                        ),
+                        colors = listOf(discTop, discBottom),
                     ),
                     radius = radius * 0.72f,
                     center = center,
